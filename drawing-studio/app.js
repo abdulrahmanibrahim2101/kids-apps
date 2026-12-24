@@ -358,7 +358,7 @@ function fillAt(p) {
       x++; q++;
     }
   }
-  const spilled = onOwn() && spills(mask, ok, x0, y0);
+  const spilled = onOwn() && spills(mask, x0, y0);
   // grow the fill 2px so it tucks under soft line edges (no white halos)
   for (let pass = 2; pass <= 3; pass++) {
     const src = pass - 1;
@@ -388,24 +388,58 @@ function fillAt(p) {
   st.dirty = true;
   if (onOwn()) { setTip(spilled ? SPILLED : ''); if (spilled) speak(SPILLED); }
 }
-/* Paint got out of a shape that is nearly closed: it reached the edge of the paper, although
-   lines surround the spot that was tapped in most directions. Painting the sky doesn't count. */
+/* Paint got out of a shape that is nearly closed: it reached the edge of the paper through a gap
+   much narrower than the shape it was tapped in. Painting the sky doesn't count, however many
+   lines are around the spot, because the sky has no narrow gap between it and the edge. */
 const SPILLED = 'The paint slipped out! Tap Undo, join the ends, then try again.', JOIN = 'Join the ends, then try again.';
-function spills(mask, ok, x0, y0) {
-  let edge = false;
+function spills(mask, x0, y0) {
+  let edge = false; // only paint that reached the edge of the paper can have slipped out
   for (let x = 0; x < W && !edge; x++) edge = mask[x] || mask[(H - 1) * W + x];
   for (let y = 0; y < H && !edge; y++) edge = mask[y * W] || mask[y * W + W - 1];
   if (!edge) return false;
-  let closed = 0;
-  for (let i = 0; i < 24; i++) {
-    const dx = Math.cos(i * Math.PI / 12), dy = Math.sin(i * Math.PI / 12);
-    for (let r = 2; ; r += 2) {
-      const x = Math.round(x0 + dx * r), y = Math.round(y0 + dy * r);
-      if (x < 0 || y < 0 || x >= W || y >= H) break;
-      if (!ok(y * W + x)) { closed++; break; }
-    }
+  const S = 4, gw = W / S, gh = H / S, n = gw * gh, GAP = 10, FAR = 999; // squares of 4 px; gaps up to 2 * GAP squares count
+  // room[c]: how many squares from square c to the nearest line. 0: a line, or paint didn't cover it
+  const room = new Int16Array(n).fill(FAR), q = new Int32Array(n);
+  let head = 0, tail = 0;
+  for (let c = 0; c < n; c++) {
+    const px = (c % gw) * S, py = ((c / gw) | 0) * S;
+    for (let k = 0; k < S * S; k++) if (mask[(py + (k >> 2)) * W + px + (k & 3)] !== 1) { room[c] = 0; q[tail++] = c; break; }
   }
-  return closed >= 18;
+  if (!tail) return false; // blank paper
+  const around = (c, fn) => {
+    const x = c % gw, y = (c / gw) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+      if ((dx || dy) && x + dx >= 0 && x + dx < gw && y + dy >= 0 && y + dy < gh) fn(c + dy * gw + dx);
+  };
+  while (head < tail) { const c = q[head++]; around(c, b => { if (room[b] === FAR) { room[b] = room[c] + 1; q[tail++] = b; } }); }
+  const atEdge = c => c < gw || c >= n - gw || c % gw === 0 || c % gw === gw - 1;
+  // start in the painted square nearest the tap
+  const cx = Math.min(gw - 1, (x0 / S) | 0), cy = Math.min(gh - 1, (y0 / S) | 0);
+  let start = -1, best = 1e9;
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    const x = cx + dx, y = cy + dy;
+    if (x >= 0 && y >= 0 && x < gw && y < gh && room[y * gw + x] && dx * dx + dy * dy < best) { best = dx * dx + dy * dy; start = y * gw + x; }
+  }
+  if (start < 0) return false; // a sliver too thin to judge
+  // walk away from the lines to find the middle of the shape that was tapped
+  const seen = new Uint8Array(n), mid = [start];
+  let widest = 0, out = false;
+  seen[start] = 1;
+  for (let i = 0; i < mid.length && !out; i++) {
+    const c = mid[i];
+    widest = Math.max(widest, room[c]); out = atEdge(c);
+    around(c, b => { if (!seen[b] && room[b] >= room[c]) { seen[b] = 1; mid.push(b); } });
+  }
+  if (out || widest < 3) return false; // open sky, or a shape too small to tell
+  // from the middle, can paint reach the edge of the paper without squeezing through a narrow gap?
+  const need = Math.min(GAP, Math.ceil(widest / 2)), wide = new Uint8Array(n), go = mid.filter(c => room[c] >= need);
+  for (const c of go) wide[c] = 1;
+  for (let i = 0; i < go.length; i++) {
+    const c = go[i];
+    if (atEdge(c)) return false;
+    around(c, b => { if (!wide[b] && room[b] >= need) { wide[b] = 1; go.push(b); } });
+  }
+  return true;
 }
 function setTip(t) {
   st.tip = t;
