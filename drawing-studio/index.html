@@ -92,6 +92,7 @@
         <canvas id="guideC"></canvas>
         <canvas id="drawC"></canvas>
         <canvas id="lineC"></canvas>
+        <div class="fx" id="hints"></div>
         <div class="fx" id="fx"></div>
       </div>
     </div>
@@ -104,7 +105,7 @@
       <p id="stepText">Draw a big circle.</p>
     </div>
     <button class="btn round" id="speakStep" aria-label="Read it to me"><svg class="ic"><use href="#i-speak"/></svg></button>
-    <button class="btn round" id="replayStep" aria-label="Show me again"><svg class="ic"><use href="#i-replay"/></svg></button>
+    <button class="btn round" id="replayStep" aria-label="Help: show me again"><svg class="ic"><use href="#i-replay"/></svg><span class="helpword">Help</span></button>
     <button class="btn round on" id="guideToggle" aria-label="Show or hide the helper lines" aria-pressed="true"><svg class="ic"><use href="#i-eye"/></svg></button>
     <button class="btn go" id="nextStep"><span>Next</span><svg class="ic"><use href="#i-next"/></svg></button>
   </footer>
@@ -172,6 +173,25 @@
     <div class="gateIn" id="gateIn" aria-live="polite"></div>
     <div class="pad" id="pad"></div>
     <button class="btn" id="gateCancel">Cancel</button>
+  </div>
+</div>
+
+<!-- How to start a lesson that has a second route -->
+<div class="overlay" id="routes" hidden>
+  <div class="askcard routecard">
+    <h3 id="routeTitle"></h3>
+    <p>How do you want to draw it?</p>
+    <div class="routepick">
+      <button class="card c-learn" data-route="show">
+        <svg viewBox="0 0 200 150" aria-hidden="true"><g fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><g stroke="#3a86ff"><path d="M94 70C80 36 30 30 34 62c4 22 42 24 60 18"/><path d="M106 70c14-34 64-40 60-8-4 22-42 24-60 18"/><path d="M94 88c-26 0-46 18-34 34 12 14 30 0 36-18"/><path d="M106 88c26 0 46 18 34 34-12 14-30 0-36-18"/></g><path d="M100 52c9 0 9 68 0 68s-9-68 0-68z" fill="#fff" stroke="#2b2840"/></g></svg>
+        <b>Show me</b><small>Every line, step by step</small>
+      </button>
+      <button class="card c-color" data-route="try">
+        <svg viewBox="0 0 200 150" aria-hidden="true"><g fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M94 70C80 36 30 30 34 62c4 22 42 24 60 18" stroke="#2b2840"/><path d="M100 52c9 0 9 68 0 68s-9-68 0-68z" fill="#fff" stroke="#2b2840"/></g><g fill="#3a86ff"><circle cx="113" cy="68" r="6"/><circle cx="113" cy="88" r="6"/></g><g transform="rotate(32 160 60)"><rect x="150" y="14" width="20" height="62" rx="5" fill="#ffd23f" stroke="#2b2840" stroke-width="5"/><path d="M150 76l10 20 10-20z" fill="#f2c9a0" stroke="#2b2840" stroke-width="5" stroke-linejoin="round"/></g></svg>
+        <b>Let me try</b><small>You choose, with a little help</small>
+      </button>
+    </div>
+    <button class="btn" data-route="">Back</button>
   </div>
 </div>
 

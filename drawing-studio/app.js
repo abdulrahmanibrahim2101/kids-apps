@@ -6,10 +6,12 @@
 const W = 1200, H = 900, K = W / 1000;          // canvas pixels; lessons use a 1000 x 750 sheet
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
+// flatten helpers and split multi-part paths so each line animates on its own
+const readSteps = steps => steps.map(s => ({ ...s, paths: [s.paths].flat(Infinity).flatMap(d => d.split(/(?=M)/).map(x => x.trim()).filter(Boolean)) }));
 const LESSONS = (window.DOODLE_LESSONS || []).map(l => ({
   ...l,
-  // flatten helpers and split multi-part paths so each line animates on its own
-  steps: l.steps.map(s => ({ ...s, paths: s.paths.flat(Infinity).flatMap(d => d.split(/(?=M)/).map(x => x.trim()).filter(Boolean)) })),
+  steps: readSteps(l.steps),
+  routes: Object.fromEntries(Object.entries(l.routes || {}).map(([k, r]) => [k, { ...r, steps: readSteps(r.steps) }])),
 }));
 const COLORS = ['#e63946', '#ff7b9c', '#ff9f1c', '#ffd23f', '#9bd34a', '#2a9d4f', '#38c6d9', '#3a86ff', '#5e4ae3',
   '#a463f2', '#f2c9a0', '#d08c60', '#8d5a3b', '#5c3a21', '#ffffff', '#9aa0a6', '#2b2840', '#000000'];
@@ -127,14 +129,33 @@ function renderPicker(kind) {
       [1, 2, 3].map(n => `<i class="${n <= l.level ? '' : 'off'}"></i>`).join('')}</span></button>`).join('')
     : '<p class="empty">Nothing here yet. Ask a grown-up!</p>';
   $$('#pickerGrid .lesson').forEach(b => b.addEventListener('click', () =>
-    openStudio(kind, LESSONS.find(l => l.id === b.dataset.id))));
+    openLesson(kind, LESSONS.find(l => l.id === b.dataset.id))));
   pickerKind = kind;
   show('picker');
 }
 let pickerKind = 'learn';
 
+/* lessons with a second route ask how to start */
+let chosen = null;
+function openLesson(kind, lesson) {
+  if (kind !== 'learn' || !lesson.routes.try) { openStudio(kind, lesson); return; }
+  chosen = lesson;
+  $('#routeTitle').textContent = lesson.title;
+  $('#routes').hidden = false;
+}
+$$('#routes [data-route]').forEach(b => b.addEventListener('click', () => {
+  $('#routes').hidden = true;
+  if (b.dataset.route) openStudio('learn', chosen, null, b.dataset.route);
+}));
+
 /* ---------- studio state ---------- */
-const st = { mode: 'free', lesson: null, step: 0, done: false, guide: true, tool: 'pencil', color: COLORS[0], size: SIZES[1], dirty: false, undo: [] };
+// route: 'show' is the guided lesson; the others come from lesson.routes and only offer hints.
+// visit/tries: drawing strokes made since this step was opened. tip: advice after paint spills.
+const st = { route: 'show', visit: 0, tries: 0, looked: false, tip: '', changes: 0, session: 0,
+  mode: 'free', lesson: null, step: 0, done: false, guide: true, tool: 'pencil', color: COLORS[0], size: SIZES[1], dirty: false, undo: [] };
+const onOwn = () => st.mode === 'learn' && st.route !== 'show';
+const stepsNow = () => onOwn() ? st.lesson.routes[st.route].steps : st.lesson.steps;
+const stepNow = () => stepsNow()[st.step];
 const paper = $('#paper'), wrap = $('#paperWrap');
 const guideC = $('#guideC'), drawC = $('#drawC'), lineC = $('#lineC');
 for (const c of [guideC, drawC, lineC]) { c.width = W; c.height = H; }
@@ -177,9 +198,12 @@ $('#customColor').addEventListener('input', e => selectColor(e.target.value));
 selectColor(st.color); selectSize(st.size); selectTool('pencil');
 
 /* ---------- open / leave ---------- */
-async function openStudio(mode, lesson = null, image = null) {
-  Object.assign(st, { mode, lesson, step: 0, done: false, guide: true, dirty: false, undo: [] });
-  barrierKey = '';
+async function openStudio(mode, lesson = null, image = null, route = 'show') {
+  Object.assign(st, { route, tries: 0, looked: false, tip: '', session: st.session + 1, mode, lesson, step: 0, done: false, guide: true, dirty: false, undo: [] });
+  barrierKey = ''; anim = null;
+  $('#undo').classList.remove('nudge');
+  $('#stepsBar').classList.toggle('own', onOwn());
+  $('#hints').innerHTML = '';
   for (const x of [dctx, gctx, lctx]) x.clearRect(0, 0, W, H);
   $('#studioTitle').textContent = mode === 'free' ? (image ? 'My Picture' : 'Free Draw') : lesson.title;
   $('#stepsBar').hidden = mode !== 'learn';
@@ -238,6 +262,7 @@ function moveStroke(p, e) {
 function endStroke() {
   seg(lastMid, last, last, widthFor());
   dctx.globalCompositeOperation = 'source-over';
+  if (onOwn() && st.tool !== 'eraser') { st.tries++; setTip(''); }
 }
 paper.addEventListener('pointerdown', e => {
   if (active !== null || e.button > 0) return;
@@ -259,14 +284,26 @@ paper.addEventListener('pointercancel', stop);
 paper.addEventListener('contextmenu', e => e.preventDefault());
 
 /* undo / clear */
-function pushUndo() { st.undo.push(dctx.getImageData(0, 0, W, H)); if (st.undo.length > 12) st.undo.shift(); updUndo(); }
+function pushUndo() { st.changes++; st.undo.push({ img: dctx.getImageData(0, 0, W, H), visit: st.visit, tries: st.tries }); if (st.undo.length > 12) st.undo.shift(); updUndo(); }
 function updUndo() { $('#undo').disabled = !st.undo.length; }
-$('#undo').addEventListener('click', () => { const im = st.undo.pop(); if (im) dctx.putImageData(im, 0, 0); updUndo(); });
+$('#undo').addEventListener('click', () => {
+  const u = st.undo.pop();
+  if (u) {
+    dctx.putImageData(u.img, 0, 0); st.changes++;
+    if (onOwn()) {
+      if (u.visit === st.visit) st.tries = u.tries;
+      if (!st.tries) st.looked = false;
+      setTip(st.tip === SPILLED ? JOIN : st.tip);
+    }
+  }
+  updUndo();
+});
 $('#clear').addEventListener('click', async () => {
   const v = await ask('Start over?', 'This wipes your drawing. (You can still press Undo.)', [
     { label: 'No', value: false }, { label: 'Yes, wipe it', value: true, cls: 'primary' }]);
   if (!v) return;
   pushUndo(); dctx.clearRect(0, 0, W, H);
+  if (onOwn()) { st.tries = 0; st.looked = false; setTip(''); }
 });
 
 /* ---------- paint bucket ---------- */
@@ -275,7 +312,7 @@ function guidePaths(upto) { return st.lesson.steps.slice(0, upto).flatMap(s => s
 function getBarrier() {
   let key = '', paths = null, lw = 7;
   if (st.mode === 'color') { key = 'c:' + st.lesson.id; paths = guidePaths(st.lesson.steps.length); lw = 8; }
-  else if (st.mode === 'learn' && st.guide) {
+  else if (st.mode === 'learn' && st.guide && !onOwn()) { // on her own route, only her lines hold the paint
     const upto = st.done ? st.lesson.steps.length : st.step + 1;
     key = `l:${st.lesson.id}:${upto}`; paths = guidePaths(upto);
   }
@@ -321,6 +358,7 @@ function fillAt(p) {
       x++; q++;
     }
   }
+  const spilled = onOwn() && spills(mask, ok, x0, y0);
   // grow the fill 2px so it tucks under soft line edges (no white halos)
   for (let pass = 2; pass <= 3; pass++) {
     const src = pass - 1;
@@ -348,30 +386,62 @@ function fillAt(p) {
   }
   dctx.putImageData(img, 0, 0);
   st.dirty = true;
+  if (onOwn()) { setTip(spilled ? SPILLED : ''); if (spilled) speak(SPILLED); }
+}
+/* Paint got out of a shape that is nearly closed: it reached the edge of the paper, although
+   lines surround the spot that was tapped in most directions. Painting the sky doesn't count. */
+const SPILLED = 'The paint slipped out! Tap Undo, join the ends, then try again.', JOIN = 'Join the ends, then try again.';
+function spills(mask, ok, x0, y0) {
+  let edge = false;
+  for (let x = 0; x < W && !edge; x++) edge = mask[x] || mask[(H - 1) * W + x];
+  for (let y = 0; y < H && !edge; y++) edge = mask[y * W] || mask[y * W + W - 1];
+  if (!edge) return false;
+  let closed = 0;
+  for (let i = 0; i < 24; i++) {
+    const dx = Math.cos(i * Math.PI / 12), dy = Math.sin(i * Math.PI / 12);
+    for (let r = 2; ; r += 2) {
+      const x = Math.round(x0 + dx * r), y = Math.round(y0 + dy * r);
+      if (x < 0 || y < 0 || x >= W || y >= H) break;
+      if (!ok(y * W + x)) { closed++; break; }
+    }
+  }
+  return closed >= 18;
+}
+function setTip(t) {
+  st.tip = t;
+  $('#undo').classList.toggle('nudge', t === SPILLED);
+  updateStepBar();
 }
 
 /* ---------- learn-to-draw guide ---------- */
 let raf = 0, anim = null;
 const ease = t => t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-function startStepAnim() {
+// help: play the example once, leave it a moment, then go back to the hints
+function startStepAnim(help = false) {
   cancelAnimationFrame(raf);
-  const paths = st.lesson.steps[st.step].paths, lens = paths.map(lenOf), total = lens.reduce((a, b) => a + b, 0);
+  if (onOwn() && !stepNow().follow && !help) { anim = null; drawGuide(); return; }
+  const paths = stepNow().paths, lens = paths.map(lenOf), total = lens.reduce((a, b) => a + b, 0);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  anim = { t0: performance.now(), dur: reduced ? 1 : Math.min(4200, Math.max(1200, total * 1.7)), paths, lens, total };
+  anim = { t0: performance.now(), dur: reduced ? 1 : Math.min(4200, Math.max(1200, total * 1.7)), paths, lens, total, hold: help ? 2000 : 0 };
   raf = requestAnimationFrame(tick);
 }
 function tick(now) {
   const k = Math.min(1, (now - anim.t0) / anim.dur);
   drawGuide(k);
-  if (k < 1) raf = requestAnimationFrame(tick);
+  if (now - anim.t0 < anim.dur + anim.hold) raf = requestAnimationFrame(tick);
+  else if (anim.hold) { anim = null; drawGuide(); }
 }
 function drawGuide(k = 1) {
   gctx.clearRect(0, 0, W, H);
   if (st.mode !== 'learn' || !st.guide) return;
-  const steps = st.lesson.steps, doneUpto = st.done ? steps.length : st.step;
+  const steps = stepsNow(), doneUpto = st.done ? steps.length : st.step;
   gctx.save(); gctx.scale(K, K); gctx.lineCap = gctx.lineJoin = 'round';
-  gctx.strokeStyle = '#c3c6d4'; gctx.lineWidth = 7;
-  for (let i = 0; i < doneUpto; i++) for (const d of steps[i].paths) gctx.stroke(P2D(d));
+  gctx.strokeStyle = onOwn() ? '#dcdee8' : '#c3c6d4'; gctx.lineWidth = 7;
+  for (let i = 0; i < doneUpto; i++) {
+    // on her own route, keep only the parts she was shown, and nothing once the drawing is hers
+    if (onOwn() && !(anim && anim.hold) && (st.done || steps[st.step].clean || !steps[i].follow)) continue;
+    for (const d of steps[i].paths) gctx.stroke(P2D(d));
+  }
   if (!st.done && anim) {
     let left = ease(k) * anim.total, head = null;
     gctx.strokeStyle = 'rgba(58,134,255,.8)'; gctx.lineWidth = 10;
@@ -395,32 +465,55 @@ function setGuide(on) {
   const b = $('#guideToggle'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   drawGuide(1);
 }
-function stepText() { return st.done ? 'You did it! Now color it in, then tap Save.' : st.lesson.steps[st.step].say; }
+/* start and end dots sit above the drawing, so her own lines can't cover them; they are never on a canvas */
+function drawDots() {
+  const paths = onOwn() && !st.done && stepNow().dots ? stepNow().paths : [];
+  $('#hints').innerHTML = paths.flatMap(d => {
+    const len = lenOf(d); measure.setAttribute('d', d);
+    return [measure.getPointAtLength(0), measure.getPointAtLength(len)];
+  }).map(q => `<i style="left:${q.x / 10}%;top:${q.y / 7.5}%"></i>`).join('');
+}
+function stepText() {
+  if (onOwn()) return st.tip || (st.done ? st.lesson.routes[st.route].done : st.looked ? stepNow().look : stepNow().say);
+  return st.done ? 'You did it! Now color it in, then tap Save.' : stepNow().say;
+}
 function updateStepBar() {
-  const n = st.lesson.steps.length;
-  $('#stepDots').innerHTML = st.lesson.steps.map((_, i) =>
+  const n = stepsNow().length;
+  $('#stepDots').innerHTML = stepsNow().map((_, i) =>
     `<i class="${st.done || i < st.step ? 'done' : i === st.step ? 'now' : ''}"></i>`).join('');
   $('#stepText').textContent = stepText();
   $('#prevStep').disabled = !st.done && st.step === 0;
   $('#replayStep').disabled = st.done;
   $('#nextStep').hidden = st.done;
-  $('#nextStep span').textContent = st.step === n - 1 ? 'Done!' : 'Next';
+  $('#nextStep span').textContent = st.step === n - 1 ? 'Done!' : st.looked ? 'Keep going' : 'Next';
   $('#stepsBar').classList.toggle('finished', st.done);
 }
 function setStep(i) {
   st.step = i; st.done = false; barrierKey = '';
-  updateStepBar(); startStepAnim(); speak(stepText());
+  Object.assign(st, { visit: st.visit + 1, tries: 0, looked: false, tip: '' });
+  $('#undo').classList.remove('nudge');
+  updateStepBar(); drawDots(); startStepAnim(); speak(stepText());
 }
 function finish() {
   st.done = true; barrierKey = ''; anim = null; cancelAnimationFrame(raf);
-  drawGuide(); updateStepBar(); sfx.yay(); confetti(); speak('You did it! Now color it in.');
+  st.looked = false; st.tip = ''; $('#undo').classList.remove('nudge');
+  drawGuide(); drawDots(); updateStepBar();
+  if (!onOwn() || st.dirty) { sfx.yay(); confetti(); } // on her own route, celebrate her drawing, not the taps
+  speak(onOwn() ? stepText() : 'You did it! Now color it in.');
   selectTool('fill');
 }
-$('#nextStep').addEventListener('click', () => {
-  if (st.step < st.lesson.steps.length - 1) { sfx.step(); setStep(st.step + 1); } else finish();
+$('#nextStep').addEventListener('click', async () => {
+  if (onOwn() && stepNow().attempt) {
+    if (!st.tries) {
+      const v = await ask('Want to see it first?', 'You can watch how it goes, or skip this part.', [
+        { label: 'Skip', value: 'skip' }, { label: 'Watch once', value: 'watch', cls: 'primary' }]);
+      if (v === 'watch') { startStepAnim(true); return; }
+    } else if (!st.looked) { st.looked = true; setTip(''); speak(stepText()); return; }
+  }
+  if (st.step < stepsNow().length - 1) { sfx.step(); setStep(st.step + 1); } else finish();
 });
-$('#prevStep').addEventListener('click', () => { if (st.done) { setStep(st.lesson.steps.length - 1); selectTool('pencil'); } else if (st.step > 0) setStep(st.step - 1); });
-$('#replayStep').addEventListener('click', () => { if (!st.guide) setGuide(true); startStepAnim(); speak(stepText()); });
+$('#prevStep').addEventListener('click', () => { if (st.done) { setStep(stepsNow().length - 1); selectTool('pencil'); } else if (st.step > 0) setStep(st.step - 1); });
+$('#replayStep').addEventListener('click', () => { if (!st.guide) setGuide(true); startStepAnim(onOwn() && !stepNow().follow); speak(stepText()); });
 $('#speakStep').addEventListener('click', () => speak(stepText(), true));
 $('#guideToggle').addEventListener('click', () => { setGuide(!st.guide); if (st.guide && !st.done) startStepAnim(); });
 
@@ -442,6 +535,7 @@ function confetti() {
 
 /* ---------- save ---------- */
 async function save() {
+  const { session, changes } = st;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
   x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(drawC, 0, 0);
@@ -452,8 +546,16 @@ async function save() {
   await gallery.add({ id: Date.now(), title: st.lesson ? st.lesson.title : 'My drawing', blob, thumb: t.toDataURL('image/jpeg', 0.8) });
   st.dirty = false;
   sfx.pop(); toast('Saved in My Pictures!');
+  return session === st.session && changes === st.changes; // still the same picture on screen
 }
-$('#save').addEventListener('click', save);
+async function saveAndOffer() {
+  if (!await save() || !onOwn() || !st.done || $('#studio').hidden || !$('#ask').hidden) return;
+  const { lesson, session } = st;
+  const v = await ask('Saved!', 'Do you want to draw a different one on blank paper?', [
+    { label: 'Not now', value: false }, { label: 'Another one!', value: true, cls: 'primary' }]);
+  if (v && session === st.session) openStudio('learn', lesson, null, 'again');
+}
+$('#save').addEventListener('click', saveAndOffer);
 
 /* ---------- gallery ---------- */
 let viewing = null, viewURL = null;
