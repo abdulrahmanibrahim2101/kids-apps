@@ -8,7 +8,7 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. The fir
 - `drawing-studio/lessons.js`: all lesson content, as SVG paths on a 1000 x 750 sheet. Each lesson is also a coloring page.
 - `drawing-studio/app.js`: screens, drawing, paint bucket, guided steps, gallery, grown-ups area.
 - `drawing-studio/sw.js`: offline support. It serves saved copies first, and only fetches new ones when `VERSION` changes.
-- Pictures are kept in IndexedDB (`doodle-studio`, store `art`), settings in localStorage (`doodle.settings`). Both exist only on the tablet.
+- Pictures are kept in IndexedDB (`doodle-studio`, store `art`), settings in localStorage (`doodle.settings`). The unfinished picture is kept apart from them, in IndexedDB `doodle-draft`. All of it exists only on the tablet.
 - Run it: `python3 -m http.server 8000`, then open `http://localhost:8000/drawing-studio/`
 - Test it: there is no test suite yet. Drive the app in a browser at 1280 x 800 and 800 x 1280, and check for console errors.
 - It goes live when: anything reaches `main`. GitHub Pages publishes it within minutes, straight to the child's tablet.
