@@ -1,0 +1,542 @@
+/* Doodle Studio: app logic. No network calls, no ads, no tracking. */
+{
+'use strict';
+
+/* ---------- basics ---------- */
+const W = 1200, H = 900, K = W / 1000;          // canvas pixels; lessons use a 1000 x 750 sheet
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const LESSONS = (window.DOODLE_LESSONS || []).map(l => ({
+  ...l,
+  // flatten helpers and split multi-part paths so each line animates on its own
+  steps: l.steps.map(s => ({ ...s, paths: s.paths.flat(Infinity).flatMap(d => d.split(/(?=M)/).map(x => x.trim()).filter(Boolean)) })),
+}));
+const COLORS = ['#e63946', '#ff7b9c', '#ff9f1c', '#ffd23f', '#9bd34a', '#2a9d4f', '#38c6d9', '#3a86ff', '#5e4ae3',
+  '#a463f2', '#f2c9a0', '#d08c60', '#8d5a3b', '#5c3a21', '#ffffff', '#9aa0a6', '#2b2840', '#000000'];
+const SIZES = [6, 14, 28, 52];
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('doodle.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('doodle.' + k, JSON.stringify(v)); } catch {} },
+};
+const settings = Object.assign({ hideLearn: [], hideColor: [], speak: true, sounds: true }, store.get('settings', {}));
+const saveSettings = () => store.set('settings', settings);
+
+/* ---------- gallery storage (IndexedDB, falls back to memory) ---------- */
+const gallery = (() => {
+  let dbp = null; const mem = new Map();
+  const db = () => dbp || (dbp = new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open('doodle-studio', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('art', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    } catch (e) { rej(e); }
+  }));
+  const run = async (mode, fn) => {
+    const d = await db();
+    return new Promise((res, rej) => {
+      const t = d.transaction('art', mode), req = fn(t.objectStore('art'));
+      t.oncomplete = () => res(req.result); t.onerror = () => rej(t.error);
+    });
+  };
+  const byNew = a => a.sort((x, y) => y.id - x.id);
+  return {
+    async add(it) { try { await run('readwrite', s => s.put(it)); } catch { mem.set(it.id, it); } },
+    async all() { let a = []; try { a = await run('readonly', s => s.getAll()); } catch {} return byNew([...a, ...mem.values()]); },
+    async del(id) { mem.delete(id); try { await run('readwrite', s => s.delete(id)); } catch {} },
+    async clear() { mem.clear(); try { await run('readwrite', s => s.clear()); } catch {} },
+  };
+})();
+
+/* ---------- sound + voice ---------- */
+let actx = null;
+function tone(seq) {
+  if (!settings.sounds) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = actx.currentTime + 0.02;
+    for (const [f, dt, dur] of seq) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + dt);
+      g.gain.exponentialRampToValueAtTime(0.16, t0 + dt + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + dur);
+      o.connect(g).connect(actx.destination); o.start(t0 + dt); o.stop(t0 + dt + dur + 0.05);
+    }
+  } catch {}
+}
+const sfx = {
+  pop: () => tone([[660, 0, 0.12], [990, 0.08, 0.14]]),
+  step: () => tone([[523, 0, 0.12], [784, 0.09, 0.16]]),
+  yay: () => tone([[523, 0, 0.18], [659, 0.12, 0.18], [784, 0.24, 0.18], [1047, 0.36, 0.4]]),
+};
+function speak(text, force) {
+  if (!settings.speak && !force) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.9; u.pitch = 1.15; u.lang = 'en-US';
+    speechSynthesis.speak(u);
+  } catch {}
+}
+const hush = () => { try { speechSynthesis.cancel(); } catch {} };
+
+/* ---------- small UI helpers ---------- */
+let toastT;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2200);
+}
+function ask(title, text, buttons) {
+  return new Promise(resolve => {
+    $('#askTitle').textContent = title; $('#askText').textContent = text;
+    const row = $('#askBtns'); row.innerHTML = '';
+    for (const b of buttons) {
+      const el = document.createElement('button');
+      el.className = 'btn ' + (b.cls || ''); el.textContent = b.label;
+      el.onclick = () => { $('#ask').hidden = true; resolve(b.value); };
+      row.append(el);
+    }
+    $('#ask').hidden = false;
+  });
+}
+const lessonSvg = (l, sw = 12) => `<svg viewBox="0 0 1000 750" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${
+  l.steps.flatMap(s => s.paths).map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
+
+/* ---------- screens ---------- */
+function show(id) {
+  for (const s of $$('.screen')) s.hidden = s.id !== id;
+  if (id !== 'studio') { cancelAnimationFrame(raf); hush(); }
+  if (id === 'studio') fitPaper();
+}
+$$('[data-home]').forEach(b => b.addEventListener('click', () => show('home')));
+$$('[data-go]').forEach(b => b.addEventListener('click', () => {
+  const g = b.dataset.go;
+  if (g === 'free') openStudio('free');
+  else if (g === 'gallery') renderGallery();
+  else renderPicker(g);
+}));
+
+function renderPicker(kind) {
+  const hide = kind === 'learn' ? settings.hideLearn : settings.hideColor;
+  const list = LESSONS.filter(l => !hide.includes(l.id));
+  $('#pickerTitle').textContent = kind === 'learn' ? 'Learn to Draw' : 'Coloring Pages';
+  $('#pickerGrid').innerHTML = list.length ? list.map(l =>
+    `<button class="lesson" data-id="${l.id}">${lessonSvg(l)}<b>${l.title}</b><span class="stars" aria-label="Level ${l.level}">${
+      [1, 2, 3].map(n => `<i class="${n <= l.level ? '' : 'off'}"></i>`).join('')}</span></button>`).join('')
+    : '<p class="empty">Nothing here yet. Ask a grown-up!</p>';
+  $$('#pickerGrid .lesson').forEach(b => b.addEventListener('click', () =>
+    openStudio(kind, LESSONS.find(l => l.id === b.dataset.id))));
+  pickerKind = kind;
+  show('picker');
+}
+let pickerKind = 'learn';
+
+/* ---------- studio state ---------- */
+const st = { mode: 'free', lesson: null, step: 0, done: false, guide: true, tool: 'pencil', color: COLORS[0], size: SIZES[1], dirty: false, undo: [] };
+const paper = $('#paper'), wrap = $('#paperWrap');
+const guideC = $('#guideC'), drawC = $('#drawC'), lineC = $('#lineC');
+for (const c of [guideC, drawC, lineC]) { c.width = W; c.height = H; }
+const gctx = guideC.getContext('2d');
+const dctx = drawC.getContext('2d', { willReadFrequently: true });
+const lctx = lineC.getContext('2d');
+const barrierC = document.createElement('canvas'); barrierC.width = W; barrierC.height = H;
+const bctx = barrierC.getContext('2d', { willReadFrequently: true });
+
+const pathCache = new Map(), lenCache = new Map(), measure = $('#measurePath');
+const P2D = d => pathCache.get(d) || (pathCache.set(d, new Path2D(d)), pathCache.get(d));
+const lenOf = d => { if (!lenCache.has(d)) { measure.setAttribute('d', d); lenCache.set(d, measure.getTotalLength() || 1); } return lenCache.get(d); };
+
+function fitPaper() {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  if (!w || !h) return;
+  const s = Math.min(w, h * 4 / 3);
+  paper.style.width = Math.floor(s) + 'px'; paper.style.height = Math.floor(s * 3 / 4) + 'px';
+}
+const fitRO = new ResizeObserver(fitPaper); fitRO.observe(wrap);
+
+/* tools, sizes, palette */
+$('#sizes').innerHTML = SIZES.map(s => `<button class="size" data-size="${s}" aria-label="Size ${s}"><i style="width:${Math.max(12, s * 0.8)}px;height:${Math.max(12, s * 0.8)}px"></i></button>`).join('');
+$('#palette').innerHTML = COLORS.map(c => `<button class="swatch" data-color="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('') +
+  '<label class="swatch custom" aria-label="More colors"><input type="color" id="customColor" value="#ff5d73"></label>';
+function selectTool(t) {
+  st.tool = t;
+  $$('.tool').forEach(b => b.classList.toggle('sel', b.dataset.tool === t));
+}
+function selectColor(c) {
+  st.color = c; document.documentElement.style.setProperty('--cur', c);
+  $$('.swatch').forEach(b => b.classList.toggle('sel', b.dataset.color === c));
+  if (st.tool === 'eraser' || st.tool === 'rainbow') selectTool('pencil');
+}
+function selectSize(s) { st.size = s; $$('.size').forEach(b => b.classList.toggle('sel', +b.dataset.size === s)); }
+$$('.tool').forEach(b => b.addEventListener('click', () => selectTool(b.dataset.tool)));
+$$('.size').forEach(b => b.addEventListener('click', () => selectSize(+b.dataset.size)));
+$$('.swatch[data-color]').forEach(b => b.addEventListener('click', () => selectColor(b.dataset.color)));
+$('#customColor').addEventListener('input', e => selectColor(e.target.value));
+selectColor(st.color); selectSize(st.size); selectTool('pencil');
+
+/* ---------- open / leave ---------- */
+async function openStudio(mode, lesson = null, image = null) {
+  Object.assign(st, { mode, lesson, step: 0, done: false, guide: true, dirty: false, undo: [] });
+  barrierKey = '';
+  for (const x of [dctx, gctx, lctx]) x.clearRect(0, 0, W, H);
+  $('#studioTitle').textContent = mode === 'free' ? (image ? 'My Picture' : 'Free Draw') : lesson.title;
+  $('#stepsBar').hidden = mode !== 'learn';
+  if (mode === 'color') {
+    lctx.save(); lctx.scale(K, K); lctx.lineCap = lctx.lineJoin = 'round';
+    lctx.strokeStyle = '#2b2840'; lctx.lineWidth = 8;
+    for (const s of lesson.steps) for (const d of s.paths) lctx.stroke(P2D(d));
+    lctx.restore();
+    selectTool('fill');
+  } else selectTool('pencil');
+  if (image) {
+    try { const bmp = await createImageBitmap(image); dctx.drawImage(bmp, 0, 0, W, H); } catch {}
+  }
+  updUndo();
+  show('studio');
+  if (mode === 'learn') { setGuide(true); setStep(0); }
+}
+async function leave() {
+  if (st.dirty) {
+    const v = await ask('Keep your picture?', 'Do you want to save it in My Pictures first?', [
+      { label: 'Keep drawing', value: 'stay' }, { label: 'No thanks', value: 'drop' }, { label: 'Save it!', value: 'save', cls: 'primary' }]);
+    if (v === 'stay') return;
+    if (v === 'save') await save();
+  }
+  if (st.mode === 'free') show('home'); else renderPicker(pickerKind);
+}
+$('#leave').addEventListener('click', leave);
+
+/* ---------- drawing ---------- */
+let active = null, last = null, lastMid = null, hue = 0;
+const pt = e => { const r = paper.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
+const widthFor = e => {
+  const base = st.tool === 'eraser' ? st.size * 1.6 : st.size;
+  return e && e.pointerType === 'pen' && e.pressure > 0 ? base * (0.45 + e.pressure * 1.1) : base;
+};
+function seg(a, c, b, w) {
+  dctx.lineWidth = w; dctx.beginPath(); dctx.moveTo(a.x, a.y); dctx.quadraticCurveTo(c.x, c.y, b.x, b.y); dctx.stroke();
+}
+function beginStroke(p, e) {
+  pushUndo();
+  dctx.globalCompositeOperation = st.tool === 'eraser' ? 'destination-out' : 'source-over';
+  dctx.lineCap = dctx.lineJoin = 'round';
+  dctx.strokeStyle = st.tool === 'rainbow' ? `hsl(${hue} 90% 55%)` : st.tool === 'eraser' ? '#000' : st.color;
+  last = lastMid = p;
+  seg(p, p, { x: p.x + 0.01, y: p.y }, widthFor(e));
+  st.dirty = true;
+}
+function moveStroke(p, e) {
+  const dist = Math.hypot(p.x - last.x, p.y - last.y);
+  if (dist < 1.5) return;
+  if (st.tool === 'rainbow') { hue = (hue + dist * 0.5) % 360; dctx.strokeStyle = `hsl(${hue} 90% 55%)`; }
+  const mid = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
+  seg(lastMid, last, mid, widthFor(e));
+  lastMid = mid; last = p;
+}
+function endStroke() {
+  seg(lastMid, last, last, widthFor());
+  dctx.globalCompositeOperation = 'source-over';
+}
+paper.addEventListener('pointerdown', e => {
+  if (active !== null || e.button > 0) return;
+  e.preventDefault();
+  const p = pt(e);
+  if (st.tool === 'fill') { fillAt(p); return; }
+  active = e.pointerId;
+  try { paper.setPointerCapture(e.pointerId); } catch {}
+  beginStroke(p, e);
+});
+paper.addEventListener('pointermove', e => {
+  if (e.pointerId !== active) return;
+  const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  for (const ev of (list.length ? list : [e])) moveStroke(pt(ev), ev);
+});
+const stop = e => { if (e.pointerId !== active) return; endStroke(); active = null; };
+paper.addEventListener('pointerup', stop);
+paper.addEventListener('pointercancel', stop);
+paper.addEventListener('contextmenu', e => e.preventDefault());
+
+/* undo / clear */
+function pushUndo() { st.undo.push(dctx.getImageData(0, 0, W, H)); if (st.undo.length > 12) st.undo.shift(); updUndo(); }
+function updUndo() { $('#undo').disabled = !st.undo.length; }
+$('#undo').addEventListener('click', () => { const im = st.undo.pop(); if (im) dctx.putImageData(im, 0, 0); updUndo(); });
+$('#clear').addEventListener('click', async () => {
+  const v = await ask('Start over?', 'This wipes your drawing. (You can still press Undo.)', [
+    { label: 'No', value: false }, { label: 'Yes, wipe it', value: true, cls: 'primary' }]);
+  if (!v) return;
+  pushUndo(); dctx.clearRect(0, 0, W, H);
+});
+
+/* ---------- paint bucket ---------- */
+let barrier = null, barrierKey = '';
+function guidePaths(upto) { return st.lesson.steps.slice(0, upto).flatMap(s => s.paths); }
+function getBarrier() {
+  let key = '', paths = null, lw = 7;
+  if (st.mode === 'color') { key = 'c:' + st.lesson.id; paths = guidePaths(st.lesson.steps.length); lw = 8; }
+  else if (st.mode === 'learn' && st.guide) {
+    const upto = st.done ? st.lesson.steps.length : st.step + 1;
+    key = `l:${st.lesson.id}:${upto}`; paths = guidePaths(upto);
+  }
+  if (!key) return null;
+  if (key === barrierKey) return barrier;
+  bctx.clearRect(0, 0, W, H); bctx.save(); bctx.scale(K, K);
+  bctx.lineCap = bctx.lineJoin = 'round'; bctx.strokeStyle = '#000'; bctx.lineWidth = lw;
+  for (const d of paths) bctx.stroke(P2D(d));
+  bctx.restore();
+  const a = bctx.getImageData(0, 0, W, H).data;
+  barrier = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) barrier[i] = a[i * 4 + 3] > 110 ? 1 : 0;
+  barrierKey = key;
+  return barrier;
+}
+function hexRGB(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function fillAt(p) {
+  const x0 = Math.max(0, Math.min(W - 1, p.x | 0)), y0 = Math.max(0, Math.min(H - 1, p.y | 0)), p0 = y0 * W + x0;
+  const bar = getBarrier();
+  if (bar && bar[p0]) return;
+  const img = dctx.getImageData(0, 0, W, H), d = img.data;
+  const fc = st.tool === 'fill' ? hexRGB(st.color) : [0, 0, 0];
+  // compare colors as they look on white paper (so empty paper == white)
+  const look = i => { const a = d[i + 3] / 255, w = 255 * (1 - a); return [d[i] * a + w, d[i + 1] * a + w, d[i + 2] * a + w]; };
+  const [tr, tg, tb] = look(p0 * 4);
+  if (Math.abs(tr - fc[0]) + Math.abs(tg - fc[1]) + Math.abs(tb - fc[2]) < 6) return;
+  const TOL = 96;
+  const ok = q => {
+    if (bar && bar[q]) return false;
+    const i = q * 4, a = d[i + 3] / 255, w = 255 * (1 - a);
+    return Math.abs(d[i] * a + w - tr) + Math.abs(d[i + 1] * a + w - tg) + Math.abs(d[i + 2] * a + w - tb) < TOL;
+  };
+  const mask = new Uint8Array(W * H), stack = [p0];
+  while (stack.length) {
+    let q = stack.pop(), x = q % W;
+    const y = (q - x) / W;
+    while (x > 0 && !mask[q - 1] && ok(q - 1)) { x--; q--; }
+    let up = false, down = false;
+    while (x < W && !mask[q] && ok(q)) {
+      mask[q] = 1;
+      if (y > 0) { const u = q - W; if (!mask[u] && ok(u)) { if (!up) { stack.push(u); up = true; } } else up = false; }
+      if (y < H - 1) { const v = q + W; if (!mask[v] && ok(v)) { if (!down) { stack.push(v); down = true; } } else down = false; }
+      x++; q++;
+    }
+  }
+  // grow the fill 2px so it tucks under soft line edges (no white halos)
+  for (let pass = 2; pass <= 3; pass++) {
+    const src = pass - 1;
+    for (let q = W; q < W * (H - 1); q++) {
+      if (mask[q]) continue;
+      const x = q % W;
+      if ((x > 0 && mask[q - 1] && mask[q - 1] <= src) || (x < W - 1 && mask[q + 1] && mask[q + 1] <= src) ||
+          (mask[q - W] && mask[q - W] <= src) || (mask[q + W] && mask[q + W] <= src)) mask[q] = pass;
+    }
+  }
+  pushUndo();
+  for (let q = 0; q < W * H; q++) {
+    const m = mask[q]; if (!m) continue;
+    const i = q * 4;
+    let full = m === 1;
+    if (!full) { // an edge pixel still showing the old color gets fully recolored (no leftover outline)
+      const a = d[i + 3] / 255, w = 255 * (1 - a);
+      full = Math.abs(d[i] * a + w - tr) + Math.abs(d[i + 1] * a + w - tg) + Math.abs(d[i + 2] * a + w - tb) < TOL;
+    }
+    if (full) { d[i] = fc[0]; d[i + 1] = fc[1]; d[i + 2] = fc[2]; d[i + 3] = 255; }
+    else { // keep the existing pixel on top of the new color
+      const a = d[i + 3] / 255;
+      d[i] = d[i] * a + fc[0] * (1 - a); d[i + 1] = d[i + 1] * a + fc[1] * (1 - a); d[i + 2] = d[i + 2] * a + fc[2] * (1 - a); d[i + 3] = 255;
+    }
+  }
+  dctx.putImageData(img, 0, 0);
+  st.dirty = true;
+}
+
+/* ---------- learn-to-draw guide ---------- */
+let raf = 0, anim = null;
+const ease = t => t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+function startStepAnim() {
+  cancelAnimationFrame(raf);
+  const paths = st.lesson.steps[st.step].paths, lens = paths.map(lenOf), total = lens.reduce((a, b) => a + b, 0);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  anim = { t0: performance.now(), dur: reduced ? 1 : Math.min(4200, Math.max(1200, total * 1.7)), paths, lens, total };
+  raf = requestAnimationFrame(tick);
+}
+function tick(now) {
+  const k = Math.min(1, (now - anim.t0) / anim.dur);
+  drawGuide(k);
+  if (k < 1) raf = requestAnimationFrame(tick);
+}
+function drawGuide(k = 1) {
+  gctx.clearRect(0, 0, W, H);
+  if (st.mode !== 'learn' || !st.guide) return;
+  const steps = st.lesson.steps, doneUpto = st.done ? steps.length : st.step;
+  gctx.save(); gctx.scale(K, K); gctx.lineCap = gctx.lineJoin = 'round';
+  gctx.strokeStyle = '#c3c6d4'; gctx.lineWidth = 7;
+  for (let i = 0; i < doneUpto; i++) for (const d of steps[i].paths) gctx.stroke(P2D(d));
+  if (!st.done && anim) {
+    let left = ease(k) * anim.total, head = null;
+    gctx.strokeStyle = 'rgba(58,134,255,.8)'; gctx.lineWidth = 10;
+    anim.paths.forEach((d, i) => {
+      const L = anim.lens[i];
+      if (left <= 0) return;
+      if (left >= L) { gctx.setLineDash([]); gctx.stroke(P2D(d)); }
+      else { gctx.setLineDash([left, L + 20]); gctx.stroke(P2D(d)); measure.setAttribute('d', d); head = measure.getPointAtLength(left); }
+      left -= L;
+    });
+    gctx.setLineDash([]);
+    if (head) {
+      gctx.fillStyle = '#ff5d73'; gctx.strokeStyle = '#fff'; gctx.lineWidth = 5;
+      gctx.beginPath(); gctx.arc(head.x, head.y, 15, 0, Math.PI * 2); gctx.fill(); gctx.stroke();
+    }
+  }
+  gctx.restore();
+}
+function setGuide(on) {
+  st.guide = on; barrierKey = '';
+  const b = $('#guideToggle'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  drawGuide(1);
+}
+function stepText() { return st.done ? 'You did it! Now color it in, then tap Save.' : st.lesson.steps[st.step].say; }
+function updateStepBar() {
+  const n = st.lesson.steps.length;
+  $('#stepDots').innerHTML = st.lesson.steps.map((_, i) =>
+    `<i class="${st.done || i < st.step ? 'done' : i === st.step ? 'now' : ''}"></i>`).join('');
+  $('#stepText').textContent = stepText();
+  $('#prevStep').disabled = !st.done && st.step === 0;
+  $('#replayStep').disabled = st.done;
+  $('#nextStep').hidden = st.done;
+  $('#nextStep span').textContent = st.step === n - 1 ? 'Done!' : 'Next';
+  $('#stepsBar').classList.toggle('finished', st.done);
+}
+function setStep(i) {
+  st.step = i; st.done = false; barrierKey = '';
+  updateStepBar(); startStepAnim(); speak(stepText());
+}
+function finish() {
+  st.done = true; barrierKey = ''; anim = null; cancelAnimationFrame(raf);
+  drawGuide(); updateStepBar(); sfx.yay(); confetti(); speak('You did it! Now color it in.');
+  selectTool('fill');
+}
+$('#nextStep').addEventListener('click', () => {
+  if (st.step < st.lesson.steps.length - 1) { sfx.step(); setStep(st.step + 1); } else finish();
+});
+$('#prevStep').addEventListener('click', () => { if (st.done) { setStep(st.lesson.steps.length - 1); selectTool('pencil'); } else if (st.step > 0) setStep(st.step - 1); });
+$('#replayStep').addEventListener('click', () => { if (!st.guide) setGuide(true); startStepAnim(); speak(stepText()); });
+$('#speakStep').addEventListener('click', () => speak(stepText(), true));
+$('#guideToggle').addEventListener('click', () => { setGuide(!st.guide); if (st.guide && !st.done) startStepAnim(); });
+
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const fx = $('#fx');
+  for (let i = 0; i < 46; i++) {
+    const c = document.createElement('i');
+    c.className = 'confetti';
+    c.style.left = Math.random() * 100 + '%';
+    c.style.background = COLORS[i % 10];
+    c.style.setProperty('--dx', (Math.random() * 160 - 80) + 'px');
+    c.style.setProperty('--r', (Math.random() * 720 - 360) + 'deg');
+    c.style.animationDelay = Math.random() * 0.4 + 's';
+    fx.append(c);
+  }
+  setTimeout(() => { fx.innerHTML = ''; }, 2600);
+}
+
+/* ---------- save ---------- */
+async function save() {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(drawC, 0, 0);
+  if (st.mode === 'color') x.drawImage(lineC, 0, 0);
+  const t = document.createElement('canvas'); t.width = 360; t.height = 270;
+  t.getContext('2d').drawImage(c, 0, 0, 360, 270);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  await gallery.add({ id: Date.now(), title: st.lesson ? st.lesson.title : 'My drawing', blob, thumb: t.toDataURL('image/jpeg', 0.8) });
+  st.dirty = false;
+  sfx.pop(); toast('Saved in My Pictures!');
+}
+$('#save').addEventListener('click', save);
+
+/* ---------- gallery ---------- */
+let viewing = null, viewURL = null;
+async function renderGallery() {
+  const items = await gallery.all();
+  $('#galleryGrid').innerHTML = items.length
+    ? items.map(it => `<button class="artbtn" data-id="${it.id}" aria-label="Open picture"><img src="${it.thumb}" alt=""></button>`).join('')
+    : '<p class="empty">No pictures yet. Draw something and tap Save!</p>';
+  $$('#galleryGrid .artbtn').forEach(b => b.addEventListener('click', () => openViewer(items.find(i => i.id === +b.dataset.id))));
+  show('gallery');
+}
+function openViewer(it) {
+  viewing = it;
+  if (viewURL) URL.revokeObjectURL(viewURL);
+  viewURL = URL.createObjectURL(it.blob);
+  $('#viewImg').src = viewURL;
+  $('#viewer').hidden = false;
+}
+const closeViewer = () => { $('#viewer').hidden = true; };
+$('#viewClose').addEventListener('click', closeViewer);
+$('#viewDelete').addEventListener('click', async () => {
+  const v = await ask('Delete this picture?', 'It will be gone for good.', [{ label: 'Keep it', value: false }, { label: 'Delete', value: true, cls: 'primary' }]);
+  if (!v) return;
+  await gallery.del(viewing.id); closeViewer(); renderGallery();
+});
+$('#viewEdit').addEventListener('click', () => { closeViewer(); openStudio('free', null, viewing.blob); });
+
+/* ---------- grown-ups gate + settings ---------- */
+let answer = 0, typed = '';
+function newQuestion() {
+  const a = 6 + Math.floor(Math.random() * 4), b = 12 + Math.floor(Math.random() * 8); // e.g. 7 × 14: easy for adults, hard at 7
+  answer = a * b; typed = '';
+  $('#gateQ').textContent = `${a} × ${b}`; $('#gateIn').textContent = '';
+}
+$('#pad').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, 'OK'].map(k => `<button data-k="${k}">${k}</button>`).join('');
+$('#pad').addEventListener('click', e => {
+  const k = e.target.dataset && e.target.dataset.k; if (k == null) return;
+  if (k === '⌫') typed = typed.slice(0, -1);
+  else if (k === 'OK') {
+    if (+typed === answer) { $('#gate').hidden = true; renderParent(); return; }
+    const box = $('#gateIn'); box.classList.remove('bad'); void box.offsetWidth; box.classList.add('bad');
+    setTimeout(newQuestion, 400); return;
+  } else if (typed.length < 3) typed += k;
+  $('#gateIn').textContent = typed;
+});
+$('#openParent').addEventListener('click', () => { newQuestion(); $('#gate').hidden = false; });
+$('#gateCancel').addEventListener('click', () => { $('#gate').hidden = true; });
+
+async function renderParent() {
+  $('#lessonList').innerHTML = LESSONS.map(l => `<div class="lrow">${lessonSvg(l, 16)}<b>${l.title}</b>
+    <label>Learn<input type="checkbox" class="sw" data-k="hideLearn" data-id="${l.id}" ${settings.hideLearn.includes(l.id) ? '' : 'checked'}></label>
+    <label>Coloring<input type="checkbox" class="sw" data-k="hideColor" data-id="${l.id}" ${settings.hideColor.includes(l.id) ? '' : 'checked'}></label></div>`).join('');
+  $$('#lessonList input').forEach(i => i.addEventListener('change', () => {
+    const arr = settings[i.dataset.k].filter(x => x !== i.dataset.id);
+    if (!i.checked) arr.push(i.dataset.id);
+    settings[i.dataset.k] = arr; saveSettings();
+  }));
+  $('#optSpeak').checked = settings.speak; $('#optSounds').checked = settings.sounds;
+  const n = (await gallery.all()).length;
+  $('#galleryCount').textContent = n ? `${n} saved picture${n === 1 ? '' : 's'} on this tablet.` : 'No pictures yet.';
+  show('parent');
+}
+$('#optSpeak').addEventListener('change', e => { settings.speak = e.target.checked; saveSettings(); });
+$('#optSounds').addEventListener('change', e => { settings.sounds = e.target.checked; saveSettings(); });
+$('#downloadAll').addEventListener('click', async () => {
+  const items = await gallery.all();
+  for (const it of items) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(it.blob);
+    a.download = `doodle-${new Date(it.id).toLocaleDateString('en-CA')}-${it.id}.png`;
+    document.body.append(a); a.click(); a.remove();
+    await new Promise(r => setTimeout(r, 350));
+  }
+});
+$('#deleteAll').addEventListener('click', async () => {
+  const v = await ask('Delete ALL pictures?', 'Every saved picture on this tablet will be removed.', [
+    { label: 'Cancel', value: false }, { label: 'Delete all', value: true, cls: 'primary' }]);
+  if (!v) return;
+  await gallery.clear(); renderParent();
+});
+
+/* ---------- offline support when installed ---------- */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+}

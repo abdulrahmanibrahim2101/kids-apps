@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#ffd23f">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Doodle Studio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></symbol>
+    <symbol id="i-rainbow" viewBox="0 0 24 24"><path d="M2 18a10 10 0 0 1 20 0"/><path d="M6 18a6 6 0 0 1 12 0"/><path d="M10 18a2 2 0 0 1 4 0"/></symbol>
+    <symbol id="i-bucket" viewBox="0 0 24 24"><path d="M4 11l7-7 7 7-7 7z"/><path d="M4 11h14"/><path d="M20.5 15s1.8 2.3 1.8 3.6a1.8 1.8 0 0 1-3.6 0c0-1.3 1.8-3.6 1.8-3.6z"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M9 20h11"/><path d="M4 15l9-9 6 6-8 8H8z"/><path d="M8.5 10.5l6 6"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 3.5V9h5.5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-speak" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9a4 4 0 0 1 0 6M19.5 6a8 8 0 0 1 0 12"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  </defs>
+</svg>
+
+<!-- HOME -->
+<section class="screen home" id="home">
+  <button class="lockbtn" id="openParent" aria-label="Grown-ups"><svg class="ic"><use href="#i-lock"/></svg><span>Grown-ups</span></button>
+  <h1 class="logo" aria-label="Doodle Studio"><span>D</span><span>o</span><span>o</span><span>d</span><span>l</span><span>e</span> <span>S</span><span>t</span><span>u</span><span>d</span><span>i</span><span>o</span></h1>
+  <p class="hello">What do you want to make today?</p>
+  <div class="cards">
+    <button class="card c-learn" data-go="learn">
+      <svg viewBox="0 0 200 150" aria-hidden="true"><circle cx="88" cy="80" r="46" fill="none" stroke="#3a86ff" stroke-width="7" stroke-dasharray="13 12" stroke-linecap="round"/><path d="M42 80a46 46 0 0 1 46-46" fill="none" stroke="#2b2840" stroke-width="8" stroke-linecap="round"/><circle cx="72" cy="72" r="5" fill="#2b2840"/><circle cx="104" cy="72" r="5" fill="#2b2840"/><path d="M70 96q18 14 36 0" fill="none" stroke="#3a86ff" stroke-width="6" stroke-linecap="round" stroke-dasharray="9 9"/><g transform="rotate(32 150 70)"><rect x="140" y="14" width="24" height="84" rx="5" fill="#ffd23f" stroke="#2b2840" stroke-width="5"/><rect x="140" y="14" width="24" height="16" rx="4" fill="#ff7b9c" stroke="#2b2840" stroke-width="5"/><path d="M140 98l12 24 12-24z" fill="#f2c9a0" stroke="#2b2840" stroke-width="5" stroke-linejoin="round"/></g></svg>
+      <b>Learn to Draw</b><small>Step by step</small>
+    </button>
+    <button class="card c-color" data-go="color">
+      <svg viewBox="0 0 200 150" aria-hidden="true"><g stroke="#2b2840" stroke-width="5"><circle cx="100" cy="42" r="24" fill="#ff7b9c"/><circle cx="138" cy="70" r="24" fill="#ffd23f"/><circle cx="124" cy="112" r="24" fill="#fff"/><circle cx="76" cy="112" r="24" fill="#fff"/><circle cx="62" cy="70" r="24" fill="#a463f2"/><circle cx="100" cy="80" r="20" fill="#ff9f1c"/></g></svg>
+      <b>Coloring</b><small>Fill it in</small>
+    </button>
+    <button class="card c-free" data-go="free">
+      <svg viewBox="0 0 200 150" aria-hidden="true"><g fill="none" stroke-width="12" stroke-linecap="round"><path d="M28 50c30-30 50 30 80 0s50 30 70 0" stroke="#e63946"/><path d="M28 82c30-30 50 30 80 0s50 30 70 0" stroke="#3a86ff"/><path d="M28 114c30-30 50 30 80 0s50 30 70 0" stroke="#2a9d4f"/></g></svg>
+      <b>Free Draw</b><small>Anything you like</small>
+    </button>
+    <button class="card c-gallery" data-go="gallery">
+      <svg viewBox="0 0 200 150" aria-hidden="true"><g stroke="#2b2840" stroke-width="5" stroke-linejoin="round"><rect x="26" y="34" width="80" height="70" rx="6" fill="#fff" transform="rotate(-8 66 69)"/><rect x="92" y="44" width="84" height="74" rx="6" fill="#fff" transform="rotate(7 134 81)"/></g><circle cx="66" cy="66" r="14" fill="#ffd23f"/><path d="M108 104l18-22 14 14 10-10 18 20z" fill="#2a9d4f" transform="rotate(7 134 81)"/></svg>
+      <b>My Pictures</b><small>Your gallery</small>
+    </button>
+  </div>
+</section>
+
+<!-- PICKER (lessons / coloring pages) -->
+<section class="screen picker" id="picker" hidden>
+  <header class="bar">
+    <button class="btn round" data-home aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button>
+    <h2 id="pickerTitle">Learn to Draw</h2>
+  </header>
+  <div class="grid" id="pickerGrid"></div>
+</section>
+
+<!-- STUDIO -->
+<section class="screen studio" id="studio" hidden>
+  <header class="bar">
+    <button class="btn round" id="leave" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button>
+    <h2 id="studioTitle">Free Draw</h2>
+    <div class="spacer"></div>
+    <button class="btn" id="undo"><svg class="ic"><use href="#i-undo"/></svg><span>Undo</span></button>
+    <button class="btn" id="clear"><svg class="ic"><use href="#i-trash"/></svg><span>Start over</span></button>
+    <button class="btn primary" id="save"><svg class="ic"><use href="#i-save"/></svg><span>Save</span></button>
+  </header>
+  <div class="desk">
+    <div class="tools" id="tools">
+      <button class="tool" data-tool="pencil" aria-label="Crayon"><svg class="ic"><use href="#i-pencil"/></svg></button>
+      <button class="tool rainbow" data-tool="rainbow" aria-label="Rainbow"><svg class="ic"><use href="#i-rainbow"/></svg></button>
+      <button class="tool" data-tool="fill" aria-label="Paint bucket"><svg class="ic"><use href="#i-bucket"/></svg></button>
+      <button class="tool" data-tool="eraser" aria-label="Eraser"><svg class="ic"><use href="#i-eraser"/></svg></button>
+      <div class="sizes" id="sizes"></div>
+    </div>
+    <div class="paperWrap" id="paperWrap">
+      <div class="paper" id="paper">
+        <canvas id="guideC"></canvas>
+        <canvas id="drawC"></canvas>
+        <canvas id="lineC"></canvas>
+        <div class="fx" id="fx"></div>
+      </div>
+    </div>
+    <div class="palette" id="palette"></div>
+  </div>
+  <footer class="steps" id="stepsBar" hidden>
+    <button class="btn round" id="prevStep" aria-label="Previous step"><svg class="ic"><use href="#i-back"/></svg></button>
+    <div class="stepInfo">
+      <div class="dots" id="stepDots"></div>
+      <p id="stepText">Draw a big circle.</p>
+    </div>
+    <button class="btn round" id="speakStep" aria-label="Read it to me"><svg class="ic"><use href="#i-speak"/></svg></button>
+    <button class="btn round" id="replayStep" aria-label="Show me again"><svg class="ic"><use href="#i-replay"/></svg></button>
+    <button class="btn round on" id="guideToggle" aria-label="Show or hide the helper lines" aria-pressed="true"><svg class="ic"><use href="#i-eye"/></svg></button>
+    <button class="btn go" id="nextStep"><span>Next</span><svg class="ic"><use href="#i-next"/></svg></button>
+  </footer>
+</section>
+
+<!-- GALLERY -->
+<section class="screen gallery" id="gallery" hidden>
+  <header class="bar">
+    <button class="btn round" data-home aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button>
+    <h2>My Pictures</h2>
+  </header>
+  <div class="grid art" id="galleryGrid"></div>
+</section>
+
+<!-- GROWN-UPS -->
+<section class="screen parent" id="parent" hidden>
+  <header class="bar">
+    <button class="btn round" data-home aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button>
+    <h2>Grown-ups</h2>
+  </header>
+  <div class="pbody">
+    <section class="pcard">
+      <h3>Pictures she can see</h3>
+      <p class="note">Switch off anything you don't want shown. Each picture can be a drawing lesson, a coloring page, or both. To add new ones, edit <code>lessons.js</code> (there are instructions at the top of that file).</p>
+      <div id="lessonList"></div>
+    </section>
+    <section class="pcard">
+      <h3>Options</h3>
+      <label class="row"><span>Read the steps out loud</span><input type="checkbox" class="sw" id="optSpeak"></label>
+      <label class="row"><span>Happy sounds</span><input type="checkbox" class="sw" id="optSounds"></label>
+    </section>
+    <section class="pcard">
+      <h3>Saved pictures</h3>
+      <p class="note" id="galleryCount">No pictures yet.</p>
+      <div class="prow">
+        <button class="btn" id="downloadAll">Download all</button>
+        <button class="btn danger" id="deleteAll">Delete all</button>
+      </div>
+    </section>
+    <section class="pcard">
+      <h3>Tablet tips</h3>
+      <p class="note">Install: open this page in Chrome, tap the menu, then <b>Add to Home screen</b> (or <b>Install app</b>). It then runs full screen and works offline.</p>
+      <p class="note">Keep her in this app: in the tablet's Settings, search for <b>Pin app</b> and turn it on. Open Doodle Studio, tap the Recent apps button, tap the app's icon at the top of its card, then <b>Pin this app</b>. Hold Back and Recent apps together to unpin.</p>
+    </section>
+  </div>
+</section>
+
+<!-- Picture viewer -->
+<div class="overlay" id="viewer" hidden>
+  <div class="viewcard">
+    <img id="viewImg" alt="Saved picture">
+    <div class="prow">
+      <button class="btn" id="viewClose"><svg class="ic"><use href="#i-x"/></svg><span>Close</span></button>
+      <button class="btn danger" id="viewDelete"><svg class="ic"><use href="#i-trash"/></svg><span>Delete</span></button>
+      <button class="btn primary" id="viewEdit"><svg class="ic"><use href="#i-pencil"/></svg><span>Keep drawing</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- Grown-up gate -->
+<div class="overlay" id="gate" hidden>
+  <div class="gatecard">
+    <h3>Grown-ups only</h3>
+    <p>What is <b id="gateQ">6 × 7</b>?</p>
+    <div class="gateIn" id="gateIn" aria-live="polite"></div>
+    <div class="pad" id="pad"></div>
+    <button class="btn" id="gateCancel">Cancel</button>
+  </div>
+</div>
+
+<!-- Ask dialog -->
+<div class="overlay" id="ask" hidden>
+  <div class="askcard">
+    <h3 id="askTitle"></h3>
+    <p id="askText"></p>
+    <div class="prow" id="askBtns"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<svg id="measure" width="0" height="0" style="position:absolute;visibility:hidden" aria-hidden="true"><path id="measurePath" d="M0 0"/></svg>
+<script src="lessons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
