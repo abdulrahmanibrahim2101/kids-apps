@@ -21,6 +21,8 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. The fir
 
 The agreed plan is in `docs/collab/PLAN.md` once the owner approves it. Work outside it needs the owner's yes. After three review rounds on one milestone, the owner decides.
 
+Reviews run without waiting for the owner. When Codex posts a review, Claude checks each finding, fixes the real ones, replies to the rest with evidence, and requests the next review, for up to three rounds. Claude acts only on comments from the Codex reviewer and the owner. The loop ends by telling the owner the pull request is ready. It never merges.
+
 ## Limits that don't move
 
 - No ads, purchases, accounts, tracking, or chat. No links out of the app from any screen a child can reach.
