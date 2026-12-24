@@ -532,8 +532,11 @@ async function offerDraft() {
   if (v === 'go') {
     if (mode !== 'free') pickerKind = mode;
     await openStudio(mode, lesson, pic, d);
-  } else if (await addToGallery(pic, mode, lesson)) {
-    forgetDraft(); sfx.pop(); toast('Saved in My Pictures!');
+  } else {
+    const at = edits, stored = await addToGallery(pic, mode, lesson);
+    if (!stored) return;
+    if (edits === at) forgetDraft(); // otherwise a new drawing was started meanwhile, and its draft replaces this one
+    sfx.pop(); toast('Saved in My Pictures!');
   }
 }
 offerDraft();
