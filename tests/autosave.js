@@ -1,7 +1,7 @@
 // Pull request #1 checks (needs the auto-save code). Usage: node autosave.js <free|learn|color|blank> <port>
 const { chromium } = require('playwright'); const http=require('http'),fs=require('fs'),path=require('path');
 const S=process.env.OUT, OLD=process.env.OLD, NEW=path.join(__dirname,'../drawing-studio');
-const srv=http.createServer((q,r)=>{const u=q.url.split('?')[0];let f=u.startsWith('/old/')?path.join(OLD,u.slice(5)):path.join(NEW,u.replace(/^\/new\//,''));if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':{'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'}[path.extname(f)]||'application/json'});r.end(d)})}).listen(+process.argv[3]);
+const srv=http.createServer((q,r)=>{const u=q.url.split('?')[0];let f=u.startsWith('/old/')?path.join(OLD,u.slice(5)):path.join(NEW,u.replace(/^\/new\//,''));if(u.endsWith('/'))f=path.join(f,'index.html');fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':{'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'}[path.extname(f)]||'application/json'});r.end(d)})}).listen(+process.argv[3]);
 let fail=0; const ok=(n,c,x='')=>{console.log((c?'PASS ':'FAIL ')+n,x);if(!c)fail++};
 const G=process.argv[2];
 (async()=>{
