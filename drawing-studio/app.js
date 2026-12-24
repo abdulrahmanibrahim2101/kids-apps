@@ -43,10 +43,35 @@ const gallery = (() => {
   };
   const byNew = a => a.sort((x, y) => y.id - x.id);
   return {
-    async add(it) { try { await run('readwrite', s => s.put(it)); } catch { mem.set(it.id, it); } },
+    async add(it) { try { await run('readwrite', s => s.put(it)); return true; } catch { mem.set(it.id, it); return false; } }, // false: kept only until the app closes
     async all() { let a = []; try { a = await run('readonly', s => s.getAll()); } catch {} return byNew([...a, ...mem.values()]); },
     async del(id) { mem.delete(id); try { await run('readwrite', s => s.delete(id)); } catch {} },
     async clear() { mem.clear(); try { await run('readwrite', s => s.clear()); } catch {} },
+  };
+})();
+
+/* ---------- unfinished picture (its own database, so saved pictures are never touched) ---------- */
+const drafts = (() => {
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open('doodle-draft', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('draft');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    } catch (e) { rej(e); }
+  }));
+  const run = async (mode, fn) => {
+    const d = await db();
+    return new Promise((res, rej) => {
+      const t = d.transaction('draft', mode), req = fn(t.objectStore('draft'));
+      t.oncomplete = () => res(req.result); t.onerror = t.onabort = () => rej(t.error);
+    });
+  };
+  return {
+    async get() { try { return await run('readonly', s => s.get('current')); } catch { return undefined; } },
+    // stillWanted is checked at the last moment, so a slow write can't bring back a discarded picture
+    async put(it, stillWanted) { try { await db(); if (stillWanted()) await run('readwrite', s => s.put(it, 'current')); } catch {} },
+    async clear() { try { await run('readwrite', s => s.delete('current')); } catch {} },
   };
 })();
 
@@ -90,8 +115,10 @@ function toast(msg) {
   t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
   clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2200);
 }
-function ask(title, text, buttons) {
+function ask(title, text, buttons, picture = '') {
   return new Promise(resolve => {
+    $('#askImg').hidden = !picture;
+    if (picture) $('#askImg').src = picture; else $('#askImg').removeAttribute('src');
     $('#askTitle').textContent = title; $('#askText').textContent = text;
     const row = $('#askBtns'); row.innerHTML = '';
     for (const b of buttons) {
@@ -151,7 +178,7 @@ $$('#routes [data-route]').forEach(b => b.addEventListener('click', () => {
 /* ---------- studio state ---------- */
 // route: 'show' is the guided lesson; the others come from lesson.routes and only offer hints.
 // visit/tries: drawing strokes made since this step was opened. tip: advice after paint spills.
-const st = { route: 'show', visit: 0, tries: 0, looked: false, tip: '', changes: 0, session: 0,
+const st = { route: 'show', visit: 0, tries: 0, looked: false, tip: '', session: 0,
   mode: 'free', lesson: null, step: 0, done: false, guide: true, tool: 'pencil', color: COLORS[0], size: SIZES[1], dirty: false, undo: [] };
 const onOwn = () => st.mode === 'learn' && st.route !== 'show';
 const stepsNow = () => onOwn() ? st.lesson.routes[st.route].steps : st.lesson.steps;
@@ -198,7 +225,13 @@ $('#customColor').addEventListener('input', e => selectColor(e.target.value));
 selectColor(st.color); selectSize(st.size); selectTool('pencil');
 
 /* ---------- open / leave ---------- */
-async function openStudio(mode, lesson = null, image = null, route = 'show') {
+function drawLineArt(ctx, lesson) {
+  ctx.save(); ctx.scale(K, K); ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#2b2840'; ctx.lineWidth = 8;
+  for (const s of lesson.steps) for (const d of s.paths) ctx.stroke(P2D(d));
+  ctx.restore();
+}
+async function openStudio(mode, lesson = null, image = null, route = 'show', resume = null) {
   Object.assign(st, { route, tries: 0, looked: false, tip: '', session: st.session + 1, mode, lesson, step: 0, done: false, guide: true, dirty: false, undo: [] });
   barrierKey = ''; anim = null;
   $('#undo').classList.remove('nudge');
@@ -208,10 +241,7 @@ async function openStudio(mode, lesson = null, image = null, route = 'show') {
   $('#studioTitle').textContent = mode === 'free' ? (image ? 'My Picture' : 'Free Draw') : lesson.title;
   $('#stepsBar').hidden = mode !== 'learn';
   if (mode === 'color') {
-    lctx.save(); lctx.scale(K, K); lctx.lineCap = lctx.lineJoin = 'round';
-    lctx.strokeStyle = '#2b2840'; lctx.lineWidth = 8;
-    for (const s of lesson.steps) for (const d of s.paths) lctx.stroke(P2D(d));
-    lctx.restore();
+    drawLineArt(lctx, lesson);
     selectTool('fill');
   } else selectTool('pencil');
   if (image) {
@@ -219,14 +249,22 @@ async function openStudio(mode, lesson = null, image = null, route = 'show') {
   }
   updUndo();
   show('studio');
-  if (mode === 'learn') { setGuide(true); setStep(0); }
+  if (mode === 'learn') {
+    setGuide(true);
+    if (resume && resume.done) showFinished();
+    else {
+      setStep(resume ? Math.min(resume.step, stepsNow().length - 1) : 0);
+      if (resume && resume.tries) { st.tries = resume.tries; updateStepBar(); } // she had already tried this part
+    }
+  }
+  if (resume) st.dirty = true;
 }
 async function leave() {
   if (st.dirty) {
     const v = await ask('Keep your picture?', 'Do you want to save it in My Pictures first?', [
       { label: 'Keep drawing', value: 'stay' }, { label: 'No thanks', value: 'drop' }, { label: 'Save it!', value: 'save', cls: 'primary' }]);
     if (v === 'stay') return;
-    if (v === 'save') await save();
+    if (v === 'save') await save(); else forgetDraft();
   }
   if (st.mode === 'free') show('home'); else renderPicker(pickerKind);
 }
@@ -262,6 +300,7 @@ function moveStroke(p, e) {
 function endStroke() {
   seg(lastMid, last, last, widthFor());
   dctx.globalCompositeOperation = 'source-over';
+  touched();
   if (onOwn() && st.tool !== 'eraser') { st.tries++; setTip(''); }
 }
 paper.addEventListener('pointerdown', e => {
@@ -284,12 +323,12 @@ paper.addEventListener('pointercancel', stop);
 paper.addEventListener('contextmenu', e => e.preventDefault());
 
 /* undo / clear */
-function pushUndo() { st.changes++; st.undo.push({ img: dctx.getImageData(0, 0, W, H), visit: st.visit, tries: st.tries }); if (st.undo.length > 12) st.undo.shift(); updUndo(); }
+function pushUndo() { st.undo.push({ img: dctx.getImageData(0, 0, W, H), visit: st.visit, tries: st.tries }); if (st.undo.length > 12) st.undo.shift(); updUndo(); }
 function updUndo() { $('#undo').disabled = !st.undo.length; }
 $('#undo').addEventListener('click', () => {
   const u = st.undo.pop();
   if (u) {
-    dctx.putImageData(u.img, 0, 0); st.changes++;
+    dctx.putImageData(u.img, 0, 0); touched();
     if (onOwn()) {
       if (u.visit === st.visit) st.tries = u.tries;
       if (!st.tries) st.looked = false;
@@ -302,7 +341,7 @@ $('#clear').addEventListener('click', async () => {
   const v = await ask('Start over?', 'This wipes your drawing. (You can still press Undo.)', [
     { label: 'No', value: false }, { label: 'Yes, wipe it', value: true, cls: 'primary' }]);
   if (!v) return;
-  pushUndo(); dctx.clearRect(0, 0, W, H);
+  pushUndo(); dctx.clearRect(0, 0, W, H); touched();
   if (onOwn()) { st.tries = 0; st.looked = false; setTip(''); }
 });
 
@@ -385,7 +424,7 @@ function fillAt(p) {
     }
   }
   dctx.putImageData(img, 0, 0);
-  st.dirty = true;
+  touched();
   if (onOwn()) { setTip(spilled ? SPILLED : ''); if (spilled) speak(SPILLED); }
 }
 /* Paint got out of a shape that is nearly closed: it reached the edge of the paper through a gap
@@ -527,14 +566,18 @@ function setStep(i) {
   Object.assign(st, { visit: st.visit + 1, tries: 0, looked: false, tip: '' });
   $('#undo').classList.remove('nudge');
   updateStepBar(); drawDots(); startStepAnim(); speak(stepText());
+  if (st.dirty) keepDraftSoon();
 }
-function finish() {
+function showFinished() {
   st.done = true; barrierKey = ''; anim = null; cancelAnimationFrame(raf);
   st.looked = false; st.tip = ''; $('#undo').classList.remove('nudge');
-  drawGuide(); drawDots(); updateStepBar();
+  drawGuide(); drawDots(); updateStepBar(); selectTool('fill');
+}
+function finish() {
+  showFinished();
   if (!onOwn() || st.dirty) { sfx.yay(); confetti(); } // on her own route, celebrate her drawing, not the taps
   speak(onOwn() ? stepText() : 'You did it! Now color it in.');
-  selectTool('fill');
+  if (st.dirty) keepDraftSoon();
 }
 $('#nextStep').addEventListener('click', async () => {
   if (onOwn() && stepNow().attempt) {
@@ -568,19 +611,24 @@ function confetti() {
 }
 
 /* ---------- save ---------- */
-async function save() {
-  const { session, changes } = st;
+async function addToGallery(drawing, mode, lesson) {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
-  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(drawC, 0, 0);
-  if (st.mode === 'color') x.drawImage(lineC, 0, 0);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(drawing, 0, 0);
+  if (mode === 'color') drawLineArt(x, lesson);
   const t = document.createElement('canvas'); t.width = 360; t.height = 270;
   t.getContext('2d').drawImage(c, 0, 0, 360, 270);
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  await gallery.add({ id: Date.now(), title: st.lesson ? st.lesson.title : 'My drawing', blob, thumb: t.toDataURL('image/jpeg', 0.8) });
-  st.dirty = false;
+  return gallery.add({ id: Date.now(), title: lesson ? lesson.title : 'My drawing', blob, thumb: t.toDataURL('image/jpeg', 0.8) });
+}
+async function save() {
+  const at = edits, { session } = st, stored = await addToGallery(drawC, st.mode, st.lesson);
+  if (edits === at) { // nothing new was drawn while saving
+    st.dirty = false;
+    if (stored) forgetDraft();
+  }
   sfx.pop(); toast('Saved in My Pictures!');
-  return session === st.session && changes === st.changes; // still the same picture on screen
+  return session === st.session && edits === at; // still the same picture on screen
 }
 async function saveAndOffer() {
   if (!await save() || !onOwn() || !st.done || $('#studio').hidden || !$('#ask').hidden) return;
@@ -590,6 +638,47 @@ async function saveAndOffer() {
   if (v && session === st.session) openStudio('learn', lesson, null, 'again');
 }
 $('#save').addEventListener('click', saveAndOffer);
+
+/* ---------- unfinished picture: kept while drawing, offered back when the app opens ---------- */
+let edits = 0, draftTimer = 0, draftGen = 0;
+function touched() { edits++; st.dirty = true; keepDraftSoon(); }
+function keepDraftSoon() { clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 700); }
+async function keepDraft() {
+  clearTimeout(draftTimer); draftTimer = 0;
+  const gen = ++draftGen, { mode, route, step, done, tries } = st, lessonId = st.lesson ? st.lesson.id : null;
+  const px = new Uint32Array(dctx.getImageData(0, 0, W, H).data.buffer);
+  if (!px.some(v => v !== 0)) { await drafts.clear(); return; } // blank paper: nothing to keep
+  // toDataURL, not toBlob: toBlob waits for the browser to be idle (about 1 s), and the app may be closed by then
+  await drafts.put({ mode, lessonId, route, step, done, tries, png: drawC.toDataURL() }, () => gen === draftGen);
+}
+function forgetDraft() { clearTimeout(draftTimer); draftTimer = 0; draftGen++; return drafts.clear(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden && draftTimer) keepDraft(); });
+addEventListener('pagehide', () => { if (draftTimer) keepDraft(); });
+
+async function offerDraft() {
+  const d = await drafts.get();
+  if (!d) return;
+  const pic = new Image();
+  try { pic.src = d.png; await pic.decode(); } catch { forgetDraft(); return; }
+  const lesson = LESSONS.find(l => l.id === d.lessonId) || null, mode = lesson ? d.mode : 'free';
+  const c = document.createElement('canvas'); c.width = 480; c.height = 360;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 480, 360); x.drawImage(pic, 0, 0, 480, 360);
+  if (mode === 'color') { x.scale(480 / W, 360 / H); drawLineArt(x, lesson); }
+  const v = await ask('You were making this!', 'Do you want to keep going?', [
+    { label: 'Put it in My Pictures', value: 'keep' }, { label: 'Keep going!', value: 'go', cls: 'primary' }], c.toDataURL());
+  if (v === 'go') {
+    if (mode !== 'free') pickerKind = mode;
+    // a picture kept by an older version has no route: that was the guided lesson
+    await openStudio(mode, lesson, pic, mode === 'learn' && lesson.routes[d.route] ? d.route : 'show', d);
+  } else {
+    const at = edits, stored = await addToGallery(pic, mode, lesson);
+    if (!stored) return;
+    if (edits === at) forgetDraft(); // otherwise a new drawing was started meanwhile, and its draft replaces this one
+    sfx.pop(); toast('Saved in My Pictures!');
+  }
+}
+offerDraft();
 
 /* ---------- gallery ---------- */
 let viewing = null, viewURL = null;
