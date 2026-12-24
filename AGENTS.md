@@ -1,0 +1,51 @@
+# Kids Apps
+
+Home-made web apps for a Samsung tablet, for children of about 7 and up. The first app is Doodle Studio (`drawing-studio/`): step-by-step drawing lessons, coloring pages, free drawing, and a gallery. It replaces store apps full of ads and paywalls, so a calm, safe, ad-free app that a parent controls matters most.
+
+## How it works
+
+- Plain HTML, CSS and JavaScript. No build step, no framework, no server.
+- `drawing-studio/lessons.js`: all lesson content, as SVG paths on a 1000 x 750 sheet. Each lesson is also a coloring page.
+- `drawing-studio/app.js`: screens, drawing, paint bucket, guided steps, gallery, grown-ups area.
+- `drawing-studio/sw.js`: offline support. It serves saved copies first, and only fetches new ones when `VERSION` changes.
+- Pictures are kept in IndexedDB (`doodle-studio`, store `art`), settings in localStorage (`doodle.settings`). Both exist only on the tablet.
+- Run it: `python3 -m http.server 8000`, then open `http://localhost:8000/drawing-studio/`
+- Test it: there is no test suite yet. Drive the app in a browser at 1280 x 800 and 800 x 1280, and check for console errors.
+- It goes live when: anything reaches `main`. GitHub Pages publishes it within minutes, straight to the child's tablet.
+
+## Who does what
+
+- **Owner:** approves the plan, settles disagreements, and is the only one who merges.
+- **Astra (ChatGPT/Codex), orchestrator and reviewer:** breaks the goal into milestones and reviews pull requests. Does not push code or merge.
+- **Claude, builder:** builds one milestone per pull request, tests it, and answers the review. Does not merge.
+
+The agreed plan is in `docs/collab/PLAN.md` once the owner approves it. Work outside it needs the owner's yes. After three review rounds on one milestone, the owner decides.
+
+## Limits that don't move
+
+- No ads, purchases, accounts, tracking, or chat. No links out of the app from any screen a child can reach.
+- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them.
+- Only original artwork and lessons. Never copy another app's drawings, characters, lessons, or look.
+- The repo is public. No names, photos, or personal details in it.
+
+## Code Review Rules
+
+### Saved pictures
+
+- Flag any change to the storage names or saved picture format that would make existing pictures disappear or fail to open.
+  Safe path: keep the old format readable, or upgrade it in place and test with a picture saved by the previous version.
+
+### Updates reaching the tablet
+
+- Flag any change to a file the app loads when `VERSION` in `drawing-studio/sw.js` stays the same, or when a new file is missing from its `FILES` list. The tablet would keep the old version, or break offline.
+  Safe path: bump `VERSION` and add new files to `FILES` in the same pull request.
+
+### Child safety
+
+- Flag anything a child can reach that opens an outside page, sends data out, or skips the grown-ups question.
+  Safe path: put it behind the grown-ups question, or leave it out. The Google Fonts request that is already there is known.
+
+### Paint leaks
+
+- Flag lesson shapes that are meant to be colored but aren't closed. The paint bucket would flood the whole page.
+  Safe path: make the lines overlap where they meet, and test by filling the background from a corner.
