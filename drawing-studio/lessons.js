@@ -116,10 +116,10 @@
     {
       id: 'rainbow', title: 'Rainbow', level: 1,
       steps: [
-        { say: 'Draw a big rainbow bridge.', paths: [`M 240 520 A 260 260 0 0 1 760 520`] },
-        { say: 'Draw a smaller bridge inside it.', paths: [`M 285 520 A 215 215 0 0 1 715 520`] },
-        { say: 'And another one inside that!', paths: [`M 330 520 A 170 170 0 0 1 670 520`, `M 375 520 A 125 125 0 0 1 625 520`] },
-        { say: 'Put a fluffy cloud at each end.', paths: both('M 160 565 Q 135 515 185 505 Q 195 455 248 472 Q 290 452 305 500 Q 350 508 335 565 Z') },
+        { say: 'Draw a big rainbow bridge.', paths: ['M 245 469.2 A 260 260 0 0 1 755 469.2'] },
+        { say: 'Draw a smaller bridge inside it.', paths: ['M 294.5 456.8 A 215 215 0 0 1 705.5 456.8'] },
+        { say: 'And another one inside that!', paths: ['M 339.2 464.7 A 170 170 0 0 1 660.8 464.7', 'M 383.8 473.8 A 125 125 0 0 1 616.2 473.8'] },
+        { say: 'Put a fluffy cloud at each end.', paths: both('M 195 565 Q 165 510 215 500 Q 222 450 275 462 Q 310 430 350 462 Q 400 452 405 500 Q 450 512 425 565 Z') },
       ],
     },
     {
@@ -128,8 +128,8 @@
         { say: 'Draw a big lemon shape for the body.', paths: ['M 280 375 C 350 245 560 245 650 375 C 560 505 350 505 280 375 Z'] },
         { say: 'Add a tail at the back.', paths: ['M 645 375 L 770 280 Q 735 375 770 470 Z'] },
         { say: 'Give your fish an eye and a little smile.', paths: [H.circle(370, 350, 22), H.dot(375, 350), 'M 305 392 Q 322 404 338 390'] },
-        { say: 'Draw a fin on top and a curvy line for the gills.', paths: ['M 410 290 Q 470 190 550 298', 'M 430 300 Q 400 375 430 450'] },
-        { say: 'Add stripes and some bubbles!', paths: ['M 520 295 Q 495 375 520 455', 'M 590 318 Q 570 375 590 432', H.circle(220, 300, 14), H.circle(190, 240, 20), H.circle(228, 178, 12)] },
+        { say: 'Draw a fin on top and a curvy line for the gills.', paths: ['M 410 290 Q 470 190 550 298', 'M 430 277 Q 400 375 430 473'] },
+        { say: 'Add stripes and some bubbles!', paths: ['M 520 283 Q 495 375 520 467', 'M 590 314 Q 570 375 590 436', H.circle(220, 300, 14), H.circle(190, 240, 20), H.circle(228, 178, 12)] },
       ],
     },
     {
@@ -157,7 +157,7 @@
       id: 'cat', title: 'Kitty Cat', level: 2,
       steps: [
         { say: 'Draw a big round head.', paths: ['M 320 410 C 320 240 680 240 680 410 C 680 580 320 580 320 410 Z'] },
-        { say: 'Add two pointy ears.', paths: [...both('M 352 325 L 362 175 L 455 268'), ...both('M 377 292 L 382 215 L 428 260')] },
+        { say: 'Add two pointy ears.', paths: [...both('M 351 339 L 362 175 L 476 289'), ...both('M 377 292 L 382 215 L 428 260')] },
         { say: 'Draw two big eyes.', paths: [H.ellipse(430, 385, 30, 36), H.ellipse(570, 385, 30, 36), H.line(430, 370, 430, 400), H.line(570, 370, 570, 400)] },
         { say: 'Draw a little nose and a mouth.', paths: ['M 482 445 L 518 445 L 500 465 Z', ...both('M 500 465 Q 498 495 468 492')] },
         { say: 'Add long whiskers.', paths: [...both('M 440 455 L 320 432'), ...both('M 440 470 L 315 476'), ...both('M 440 485 L 325 518')] },

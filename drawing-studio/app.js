@@ -179,11 +179,16 @@ $$('#routes [data-route]').forEach(b => b.addEventListener('click', () => {
 /* ---------- studio state ---------- */
 // route: 'show' is the guided lesson; the others come from lesson.routes and only offer hints.
 // visit/tries: drawing strokes made since this step was opened. tip: advice after paint spills.
-const st = { route: 'show', visit: 0, tries: 0, looked: false, tip: '', session: 0,
+// finish (guided lesson): '' not chosen yet, 'outlines' keeps the example as dark outlines in the picture,
+// 'mine' keeps only her own lines. Asked before the first paint that the example would hold in.
+const st = { route: 'show', visit: 0, tries: 0, looked: false, tip: '', session: 0, finish: '',
   mode: 'free', lesson: null, step: 0, done: false, guide: true, tool: 'pencil', color: COLORS[0], size: SIZES[1], dirty: false, undo: [] };
 const onOwn = () => st.mode === 'learn' && st.route !== 'show';
 const stepsNow = () => onOwn() ? st.lesson.routes[st.route].steps : st.lesson.steps;
 const stepNow = () => stepsNow()[st.step];
+const outlined = () => st.mode === 'learn' && !onOwn() && st.finish === 'outlines';
+// how many steps of the example are fixed outlines: the finished steps, never the one still being shown
+const outlineUpto = () => outlined() ? (st.done ? st.lesson.steps.length : st.step) : 0;
 const paper = $('#paper'), wrap = $('#paperWrap');
 const guideC = $('#guideC'), drawC = $('#drawC'), lineC = $('#lineC');
 for (const c of [guideC, drawC, lineC]) { c.width = W; c.height = H; }
@@ -226,14 +231,15 @@ $('#customColor').addEventListener('input', e => selectColor(e.target.value));
 selectColor(st.color); selectSize(st.size); selectTool('pencil');
 
 /* ---------- open / leave ---------- */
-function drawLineArt(ctx, lesson) {
+function drawLineArt(ctx, lesson, upto = lesson.steps.length) {
   ctx.save(); ctx.scale(K, K); ctx.lineCap = ctx.lineJoin = 'round';
   ctx.strokeStyle = '#2b2840'; ctx.lineWidth = 8;
-  for (const s of lesson.steps) for (const d of s.paths) ctx.stroke(P2D(d));
+  for (const s of lesson.steps.slice(0, upto)) for (const d of s.paths) ctx.stroke(P2D(d));
   ctx.restore();
 }
 async function openStudio(mode, lesson = null, image = null, route = 'show', resume = null) {
-  Object.assign(st, { route, tries: 0, looked: false, tip: '', session: st.session + 1, mode, lesson, step: 0, done: false, guide: true, dirty: false, undo: [] });
+  Object.assign(st, { route, tries: 0, looked: false, tip: '', session: st.session + 1, mode, lesson, step: 0, done: false, guide: true, dirty: false, undo: [],
+    finish: (resume && mode === 'learn' && route === 'show' && resume.finish) || '' });
   barrierKey = ''; anim = null;
   $('#undo').classList.remove('nudge');
   $('#stepsBar').classList.toggle('own', onOwn());
@@ -274,7 +280,8 @@ $('#leave').addEventListener('click', leave);
 
 /* ---------- drawing ---------- */
 let active = null, last = null, lastMid = null, hue = 0;
-const pt = e => { const r = paper.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
+// measured on the canvas itself: the paper's border must not shift where the pen lands
+const pt = e => { const r = drawC.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
 const widthFor = e => {
   const base = st.tool === 'eraser' ? st.size * 1.6 : st.size;
   return e && e.pointerType === 'pen' && e.pressure > 0 ? base * (0.45 + e.pressure * 1.1) : base;
@@ -309,7 +316,10 @@ paper.addEventListener('pointerdown', e => {
   if (active !== null || e.button > 0) return;
   e.preventDefault();
   const p = pt(e);
-  if (st.tool === 'fill') { fillAt(p); return; }
+  if (st.tool === 'fill') {
+    if (needsFinish()) chooseFinish().then(chosen => { if (chosen) fillAt(p); }); else fillAt(p);
+    return;
+  }
   active = e.pointerId;
   try { paper.setPointerCapture(e.pointerId); } catch {}
   beginStroke(p, e);
@@ -351,11 +361,11 @@ $('#clear').addEventListener('click', async () => {
 let barrier = null, barrierKey = '';
 function guidePaths(upto) { return st.lesson.steps.slice(0, upto).flatMap(s => s.paths); }
 function getBarrier() {
-  let key = '', paths = null, lw = 7;
-  if (st.mode === 'color') { key = 'c:' + st.lesson.id; paths = guidePaths(st.lesson.steps.length); lw = 8; }
-  else if (st.mode === 'learn' && st.guide && !onOwn()) { // on her own route, only her lines hold the paint
-    const upto = st.done ? st.lesson.steps.length : st.step + 1;
-    key = `l:${st.lesson.id}:${upto}`; paths = guidePaths(upto);
+  let key = '', paths = null, lw = 8;
+  if (st.mode === 'color') { key = 'c:' + st.lesson.id; paths = guidePaths(st.lesson.steps.length); }
+  else if (outlined()) { // the fixed outlines hold the paint. Without them, only her own lines do
+    const upto = outlineUpto();
+    key = `l:${st.lesson.id}:${upto}`; paths = guidePaths(upto); lw = 8;
   }
   if (!key) return null;
   if (key === barrierKey) return barrier;
@@ -365,7 +375,7 @@ function getBarrier() {
   bctx.restore();
   const a = bctx.getImageData(0, 0, W, H).data;
   barrier = new Uint8Array(W * H);
-  for (let i = 0; i < W * H; i++) barrier[i] = a[i * 4 + 3] > 110 ? 1 : 0;
+  for (let i = 0; i < W * H; i++) { const v = a[i * 4 + 3]; barrier[i] = v > 250 ? 2 : v > 110 ? 1 : 0; } // 2: solid line, 1: its soft edge
   barrierKey = key;
   return barrier;
 }
@@ -401,10 +411,12 @@ function fillAt(p) {
   }
   const spilled = onOwn() && spills(mask, x0, y0);
   // grow the fill 2px so it tucks under soft line edges (no white halos)
+  // outlines that lie under the paint must stay whole, so there the paint only covers their soft edge
+  const under = bar && st.mode === 'learn';
   for (let pass = 2; pass <= 3; pass++) {
     const src = pass - 1;
     for (let q = W; q < W * (H - 1); q++) {
-      if (mask[q]) continue;
+      if (mask[q] || (under && bar[q] === 2)) continue;
       const x = q % W;
       if ((x > 0 && mask[q - 1] && mask[q - 1] <= src) || (x < W - 1 && mask[q + 1] && mask[q + 1] <= src) ||
           (mask[q - W] && mask[q - W] <= src) || (mask[q + W] && mask[q + W] <= src)) mask[q] = pass;
@@ -508,8 +520,10 @@ function tick(now) {
 }
 function drawGuide(k = 1) {
   gctx.clearRect(0, 0, W, H);
-  if (st.mode !== 'learn' || !st.guide) return;
-  const steps = stepsNow(), doneUpto = st.done ? steps.length : st.step;
+  if (st.mode !== 'learn') return;
+  if (outlined()) drawLineArt(gctx, st.lesson, outlineUpto()); // part of the picture: also saved
+  else if (!st.guide || (st.finish === 'mine' && st.done)) return; // a finished picture shows only what is saved
+  const steps = stepsNow(), doneUpto = outlined() ? 0 : st.done ? steps.length : st.step;
   gctx.save(); gctx.scale(K, K); gctx.lineCap = gctx.lineJoin = 'round';
   gctx.strokeStyle = onOwn() ? '#dcdee8' : '#c3c6d4'; gctx.lineWidth = 7;
   for (let i = 0; i < doneUpto; i++) {
@@ -537,8 +551,41 @@ function drawGuide(k = 1) {
 }
 function setGuide(on) {
   st.guide = on; barrierKey = '';
-  const b = $('#guideToggle'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  const lit = st.finish && !onOwn() ? outlined() : on; // once the look is chosen, the eye shows whether outlines are in the picture
+  const b = $('#guideToggle'); b.classList.toggle('on', lit); b.setAttribute('aria-pressed', lit);
   drawGuide(1);
+}
+/* ---------- guided lesson: outlines in the picture, or only her own lines ---------- */
+const needsFinish = () => st.mode === 'learn' && !onOwn() && !st.finish && st.guide && (st.done || st.step > 0);
+function finishPreview(finish) { // how the saved picture would look
+  const c = document.createElement('canvas'); c.width = 480; c.height = 360;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 480, 360);
+  if (finish === 'outlines') { x.save(); x.scale(480 / W, 360 / H); drawLineArt(x, st.lesson, st.done ? st.lesson.steps.length : st.step); x.restore(); }
+  x.drawImage(drawC, 0, 0, 480, 360);
+  return c.toDataURL();
+}
+function setFinish(f) {
+  st.finish = f;
+  setGuide(f === 'outlines' ? true : st.guide);
+  if (!st.done) startStepAnim();
+}
+async function chooseFinish() {
+  const { session } = st, text = 'With the dark outlines, or only your own lines?';
+  speak(text);
+  const v = await ask('How should it look?', text, [
+    { label: 'My lines only', value: 'mine' }, { label: 'Use outlines', value: 'outlines', cls: 'primary' }], finishPreview('outlines'));
+  if (session !== st.session || st.finish) return false;
+  setFinish(v);
+  return true;
+}
+// changing the look later can uncover gaps or hide outlines under paint: show it first, and let her say no
+async function switchFinish() {
+  const { session } = st, other = outlined() ? 'mine' : 'outlines';
+  const v = await ask('Change the look?', 'This is how it would look.', [
+    { label: 'Keep it like now', value: false }, { label: other === 'mine' ? 'My lines only' : 'Use outlines', value: true, cls: 'primary' }], finishPreview(other));
+  if (!v || session !== st.session) return;
+  setFinish(other); touched();
 }
 /* start and end dots sit above the drawing, so her own lines can't cover them; they are never on a canvas */
 function drawDots() {
@@ -594,7 +641,10 @@ $('#nextStep').addEventListener('click', async () => {
 $('#prevStep').addEventListener('click', () => { if (st.done) { setStep(stepsNow().length - 1); selectTool('pencil'); } else if (st.step > 0) setStep(st.step - 1); });
 $('#replayStep').addEventListener('click', () => { if (!st.guide) setGuide(true); startStepAnim(onOwn() && !stepNow().follow); speak(stepText()); });
 $('#speakStep').addEventListener('click', () => speak(stepText(), true));
-$('#guideToggle').addEventListener('click', () => { setGuide(!st.guide); if (st.guide && !st.done) startStepAnim(); });
+$('#guideToggle').addEventListener('click', () => {
+  if (st.finish && !onOwn()) { switchFinish(); return; }
+  setGuide(!st.guide); if (st.guide && !st.done) startStepAnim();
+});
 
 function confetti() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -614,11 +664,14 @@ function confetti() {
 
 /* ---------- save ---------- */
 const NOT_SAVED = "I couldn't save this yet";
-async function addToGallery(drawing, mode, lesson) {
+// under: how many steps of the lesson are fixed outlines beneath her drawing (guided lesson with "Use outlines")
+async function addToGallery(drawing, mode, lesson, under = 0) {
   try {
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
-    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(drawing, 0, 0);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    if (under) drawLineArt(x, lesson, under);
+    x.drawImage(drawing, 0, 0);
     if (mode === 'color') drawLineArt(x, lesson);
     const t = document.createElement('canvas'); t.width = 360; t.height = 270;
     t.getContext('2d').drawImage(c, 0, 0, 360, 270);
@@ -631,7 +684,7 @@ async function addToGallery(drawing, mode, lesson) {
 async function save() {
   const { session } = st;
   for (;;) {
-    const at = edits, stored = await addToGallery(drawC, st.mode, st.lesson);
+    const at = edits, stored = await addToGallery(drawC, st.mode, st.lesson, outlineUpto());
     if (stored) {
       if (edits === at) { st.dirty = false; forgetDraft(); } // nothing new was drawn while saving
       sfx.pop(); toast('Saved in My Pictures!');
@@ -661,11 +714,11 @@ function keepDraftSoon() { clearTimeout(draftTimer); draftTimer = setTimeout(kee
 async function keepDraft(now = false) {
   if (active !== null && !now) { keepDraftSoon(); return; } // not in the middle of a line: it would make the pen stutter
   clearTimeout(draftTimer); draftTimer = 0;
-  const gen = ++draftGen, { mode, route, step, done, tries } = st, lessonId = st.lesson ? st.lesson.id : null;
+  const gen = ++draftGen, { mode, route, step, done, tries, finish } = st, lessonId = st.lesson ? st.lesson.id : null;
   const px = new Uint32Array(dctx.getImageData(0, 0, W, H).data.buffer);
   if (!px.some(v => v !== 0)) { await drafts.clear(); return; } // blank paper: nothing to keep
   // toDataURL, not toBlob: toBlob waits for the browser to be idle (about 1 s), and the app may be closed by then
-  const kept = await drafts.put({ mode, lessonId, route, step, done, tries, png: drawC.toDataURL() }, () => gen === draftGen);
+  const kept = await drafts.put({ mode, lessonId, route, step, done, tries, finish, png: drawC.toDataURL() }, () => gen === draftGen);
   if (!kept && !draftWarned) { draftWarned = true; toast("I can't keep this if the app closes. Tap Save!"); } // say so once
 }
 function forgetDraft() { clearTimeout(draftTimer); draftTimer = 0; draftGen++; return drafts.clear(); }
@@ -682,13 +735,19 @@ async function offerDraft() {
   const hidden = lesson && (mode === 'learn' ? settings.hideLearn : settings.hideColor).includes(lesson.id);
   const c = document.createElement('canvas'); c.width = 480; c.height = 360;
   const x = c.getContext('2d');
-  x.fillStyle = '#fff'; x.fillRect(0, 0, 480, 360); x.drawImage(pic, 0, 0, 480, 360);
-  if (mode === 'color') { x.scale(480 / W, 360 / H); drawLineArt(x, lesson); }
+  // fixed outlines chosen in the guided lesson lie under her drawing; coloring lines lie on top
+  const under = mode === 'learn' && d.finish === 'outlines' && (d.route || 'show') === 'show'
+    ? (d.done ? lesson.steps.length : Math.min(d.step, lesson.steps.length)) : 0;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 480, 360);
+  x.scale(480 / W, 360 / H);
+  if (under) drawLineArt(x, lesson, under);
+  x.drawImage(pic, 0, 0);
+  if (mode === 'color') drawLineArt(x, lesson);
   const small = c.toDataURL();
   let v = await ask('You were making this!', 'Do you want to keep going?', [
     { label: 'Put it in My Pictures', value: 'keep' }, { label: 'Keep going!', value: 'go', cls: 'primary' }], small);
   while (v === 'keep') {
-    const at = edits, stored = await addToGallery(pic, mode, lesson);
+    const at = edits, stored = await addToGallery(pic, mode, lesson, under);
     if (stored) {
       if (edits === at) forgetDraft(); // otherwise a new drawing was started meanwhile, and its draft replaces this one
       sfx.pop(); toast('Saved in My Pictures!');
@@ -701,6 +760,7 @@ async function offerDraft() {
   if (hidden) { // open it as her own picture, with the coloring lines drawn in
     const full = document.createElement('canvas'); full.width = W; full.height = H;
     const fx = full.getContext('2d');
+    if (under) drawLineArt(fx, lesson, under);
     fx.drawImage(pic, 0, 0);
     if (mode === 'color') drawLineArt(fx, lesson);
     await openStudio('free', null, full, 'show', {});
