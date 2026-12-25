@@ -5,16 +5,21 @@ const DIR=path.join(__dirname,'../duo-service');
 const {createCore,LIMITS,WAIT,TALK,sha}=require(path.join(DIR,'lib/core.js'));
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
 // a pretend Redis with just the commands the service uses, and a clock the test can move
-function memory(){let t=0,broken=false;const m=new Map();const live=k=>{const e=m.get(k);if(e&&e.exp<=t){m.delete(k);return null}return e||null};
- return{m,advance(s){t+=s},set broken(v){broken=v},keys(prefix){return[...m.keys()].filter(k=>live(k)&&k.startsWith(prefix))},dump(){return JSON.stringify([...m.entries()].filter(([k])=>live(k)))},
-  async cmd(c,...a){if(broken)throw new Error('down');a=a.map(String);
+function memory(){let t=0,broken=false,count=0;const m=new Map(),self={hook:null,failNext:null};const live=k=>{const e=m.get(k);if(e&&e.exp<=t){m.delete(k);return null}return e||null};
+ const run=(c,...a)=>{a=a.map(String);
    if(c==='GET'){const e=live(a[0]);return e?e.v:null}
    if(c==='SET'){const nx=a.includes('NX'),i=a.indexOf('EX');if(nx&&live(a[0]))return null;m.set(a[0],{v:a[1],exp:i<0?Infinity:t+ +a[i+1]});return'OK'}
    if(c==='DEL'){let n=0;for(const k of a)if(live(k)){m.delete(k);n++}return n}
    if(c==='INCR'){const e=live(a[0]);const v=(e?+e.v:0)+1;m.set(a[0],{v:String(v),exp:e?e.exp:Infinity});return v}
-   if(c==='EXPIRE'){const e=live(a[0]);if(!e)return 0;e.exp=t+ +a[1];return 1}
+   if(c==='EXPIRE'){const e=live(a[0]);if(!e)return 0;if(a[2]==='NX'&&e.exp!==Infinity)return 0;e.exp=t+ +a[1];return 1}
    if(c==='TTL'){const e=live(a[0]);return!e?-2:e.exp===Infinity?-1:Math.ceil(e.exp-t)}
-   throw new Error('unknown command '+c)}}}
+   throw new Error('unknown command '+c)};
+ // hook(n, command) runs before the n-th command, so a test can slip another request in between two steps
+ const gate=async c=>{if(broken)throw new Error('down');if(self.failNext===c){self.failNext=null;throw new Error('down once')}const h=self.hook;if(h){self.hook=null;await h(count,c);if(!self.hook)self.hook=h}count++};
+ Object.defineProperty(self,'broken',{set(v){broken=v}});
+ return Object.assign(self,{m,advance(s){t+=s},keys(prefix){return[...m.keys()].filter(k=>live(k)&&k.startsWith(prefix))},dump(){return JSON.stringify([...m.entries()].filter(([k])=>live(k)))},forever(){return[...m.entries()].filter(([k,e])=>live(k)&&e.exp===Infinity).map(([k])=>k)},
+  async cmd(c,...a){await gate(c);return run(c,...a)},
+  async multi(cmds){await gate('MULTI');return cmds.map(x=>run(...x))}})}
 const fp=()=>'sha-256 '+[...crypto.randomBytes(32)].map(b=>b.toString(16).padStart(2,'0').toUpperCase()).join(':');
 const mk=(opt={})=>{const store=memory(),core=createCore({store,salt:'test-salt',...opt});let n=0;const call=(o,src='10.0.0.'+(1+(n++%200)))=>core.handle(JSON.stringify(o),src);return{store,core,call}};
 // one host ready with an invitation
@@ -37,9 +42,14 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
   await x.call({do:'approve',token:j.token});ok('both approved',(await x.call({do:'poll',token:h.token})).body.state==='approved');
   ok('offers are accepted now',(await x.call({do:'offer',token:h.token,sdp:'v=0 host'})).status===200&&(await x.call({do:'offer',token:j.token,sdp:'v=0 joiner'})).status===200);
   ok('an offer cannot be replaced',(await x.call({do:'offer',token:h.token,sdp:'v=0 other'})).status===404);
-  p=await x.call({do:'poll',token:j.token});ok('joiner collects the host description',p.body.state==='ready'&&p.body.sdp==='v=0 host');ok('records still there until both have collected',x.store.keys('duo:inv:').length>0);
+  ok('nothing to confirm before the other description exists',(await mk().call({do:'done',token:'0'.repeat(32)})).status===404);
+  p=await x.call({do:'poll',token:j.token});ok('joiner collects the host description',p.body.state==='ready'&&p.body.sdp==='v=0 host');
+  p=await x.call({do:'poll',token:j.token});ok('if that answer was lost, it can be fetched again',p.body.state==='ready'&&p.body.sdp==='v=0 host');
   p=await x.call({do:'poll',token:h.token});ok('host collects the joiner description',p.body.state==='ready'&&p.body.sdp==='v=0 joiner');
-  ok('after pairing, the service holds nothing about it',x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0,x.store.dump());
+  ok('joiner says done',(await x.call({do:'done',token:j.token})).status===200);ok('records stay until both have said done',x.store.keys('duo:inv:').length>0&&(await x.call({do:'poll',token:h.token})).body.sdp==='v=0 joiner');
+  ok('host says done',(await x.call({do:'done',token:h.token})).status===200);
+  ok('after pairing, the service holds nothing about it',x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0&&x.store.keys('duo:rl:poll:').length===0,x.store.dump());
+  ok('and no token is left anywhere in the store',!x.store.dump().includes(h.token)&&!x.store.dump().includes(j.token));
   ok('old tokens are useless',(await x.call({do:'poll',token:h.token})).status===404&&(await x.call({do:'poll',token:j.token})).status===404&&(await x.call({do:'offer',token:h.token,sdp:'x'})).status===404);
   ok('the code is free again and unusable',(await x.call({do:'claim',code:h.code,key:fp()})).status===404);
  }
@@ -56,9 +66,28 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
  }
  { // cancel, from either side
   for(const by of['host','joiner']){const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});
+   await x.call({do:'poll',token:h.token});await x.call({do:'poll',token:c.body.token});ok(by+' polls first',x.store.keys('duo:rl:poll:').length===2);
    ok(by+' cancels',(await x.call({do:'cancel',token:by==='host'?h.token:c.body.token})).status===200);
-   ok(by+' cancel wipes everything at once',x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0,x.store.dump());
+   ok(by+' cancel wipes everything at once, poll counters and tokens included',x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0&&x.store.keys('duo:rl:poll:').length===0&&!x.store.dump().includes(h.token)&&!x.store.dump().includes(c.body.token),x.store.dump());
    ok('after '+by+' cancel neither side can go on',(await x.call({do:'poll',token:h.token})).status===404&&(await x.call({do:'approve',token:c.body.token})).status===404)}
+ }
+ { // a cancel landing between any two steps of another request must leave nothing behind
+  const clean=x=>x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0;
+  let worst='',steps=0;
+  for(let at=0;at<40;at++){const x=mk(),h=await invited(x);let n=0,fired=false;x.store.hook=async()=>{if(n++===at&&!fired){fired=true;await x.call({do:'cancel',token:h.token},'1.1.1.1')}};
+   const r=await x.call({do:'claim',code:h.code,key:fp()},'2.2.2.2');x.store.hook=null;if(!fired){steps=at;break}
+   if(!clean(x))worst+=`claim/cancel at step ${at}: ${x.store.dump()} `;else if(r.status===200&&(await x.call({do:'poll',token:r.body.token})).status!==404)worst+=`claim ok but alive at ${at} `}
+  ok('host cancels at every possible moment of a claim: nothing survives',worst===''&&steps>5,worst||steps);
+  worst='';for(const act of['reveal','approve','offer','done']){for(let at=0;at<25;at++){const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});
+    if(act!=='reveal')await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});if(act==='offer'||act==='done'){await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token})}if(act==='done')await x.call({do:'offer',token:c.body.token,sdp:'v=0 j'});
+    let n=0,fired=false;x.store.hook=async()=>{if(n++===at&&!fired){fired=true;await x.call({do:'cancel',token:c.body.token},'1.1.1.1')}};
+    await x.call(act==='reveal'?{do:'reveal',token:h.token,key:h.key,nonce:h.nonce}:act==='offer'?{do:'offer',token:h.token,sdp:'v=0 h'}:{do:act,token:h.token},'2.2.2.2');x.store.hook=null;if(!fired)break;if(!clean(x))worst+=`${act} at step ${at}: ${x.store.dump()} `}}
+  ok('joiner cancels at every possible moment of reveal, approve, offer and done: nothing survives',worst==='',worst);
+ }
+ { // a counter must never be left without an end
+  const x=mk();x.store.failNext='MULTI';const r=await x.call({do:'invite',commit:sha('a')},'3.3.3.3');ok('if counting fails, the request is refused',r.status===503);ok('and no counter is left that lasts forever',x.store.forever().length===0,x.store.forever().join());
+  for(let i=0;i<8;i++)await invited(x,'3.3.3.3');ok('counters always have an end',x.store.forever().length===0&&x.store.keys('duo:rl:').length>0,x.store.forever().join());
+  x.store.advance(601);ok('after the window the source may try again',(await invited(x,'3.3.3.3')).r.status===200);
  }
  { // time limits
   const x=mk(),h=await invited(x);x.store.advance(WAIT-5);ok('an invitation lasts its 10 minutes',(await x.call({do:'poll',token:h.token})).status===200);
@@ -74,6 +103,7 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
   const y=mk(),h=await invited(y);rs=[];for(let i=0;i<LIMITS.pollPerToken[0]+2;i++)rs.push((await y.call({do:'poll',token:h.token})).status);ok('polling has a limit per token',rs[LIMITS.pollPerToken[0]-1]===200&&rs[LIMITS.pollPerToken[0]]===429);
   const z=mk();rs=[];for(let i=0;i<LIMITS.createOverall[0]+3;i++)rs.push((await invited(z,'src'+i)).r.status);ok('open invitations are capped for everyone together',rs.filter(s=>s===200).length===LIMITS.createOverall[0]);
   ok('the stored counters never hold a readable address',!x.store.dump().includes('9.9.9.9')&&!x.store.dump().includes('7.7.7.7'));
+  ok('a poll counter is not named after the token',!y.store.keys('duo:rl:poll:').some(k=>k.includes(h.token))&&y.store.keys('duo:rl:poll:').length===1);
   ok('counters are kept apart from pairings',x.store.keys('duo:rl:').length>0&&x.store.keys('duo:rl:').every(k=>!k.includes('inv')));
  }
  { // bad requests
