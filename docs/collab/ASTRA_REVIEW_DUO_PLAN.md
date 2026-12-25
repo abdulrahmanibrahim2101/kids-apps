@@ -1,4 +1,4 @@
-> This request was written for the first version of the Duo plan. The owner has since passed on Astra's review, and `PLAN.md` was revised after it. Kept for the record.
+> This request was written for the first version of the Duo plan (commit 8a17f80). Astra's answer was CHANGES NEEDED, and `PLAN.md` was revised to follow it. Kept for the record.
 
 You are the reviewer for this project. Claude wrote this plan at the owner's request. Nothing in it is built yet. Please don't change code in this task.
 

@@ -26,7 +26,7 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 ## Limits that don't move
 
 - No ads, purchases, accounts, tracking, or chat. No links out of the app from any screen a child can reach.
-- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them, or a grown-up pairs a second tablet for Duo. Duo sends drawing lines straight to that one tablet and nowhere else, only from its own blank sheet, and only after a grown-up on each side has confirmed the other. Only Duo needs the internet.
+- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them, with one exception for Duo: only an explicitly authorized Duo session may share new Free Draw strokes with one verified tablet. Only the setup data necessary to connect the pair may reach the approved pairing and address lookup services. Disclose which services and peers see connection metadata, and how long it may persist. Never include drawings, photos, drafts, gallery items, profile data or free text in setup requests. Allow only validated drawing operations and the minimum session controls on the direct link. No background pairing, saved connections, remote imports or relay fallback. Adding a relay needs a separate decision.
 - Only original artwork and lessons. Never copy another app's drawings, characters, lessons, or look.
 - The repo is public. No names, photos, or personal details in it.
 
@@ -49,14 +49,14 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 
 ### Duo
 
-- Flag anything in Duo that a child can start or join without the grown-ups question or while Duo is switched off, and anything sent before both grown-ups have confirmed the check words.
-  Safe path: keep pairing behind the grown-ups question and the Duo switch on both tablets, and open the drawing channel only after both confirmations.
-- Flag anything sent besides drawing messages (names, text, photos, device details), any drawing data that reaches or is stored by the pairing service, anything the service logs or keeps after pairing, and any code that can be reused or that lets a third device in.
-  Safe path: send lines only over the direct encrypted link, and keep codes single-use, short-lived and deleted on pairing.
-- Flag any path that connects Free Draw, Coloring, Learn, My Pictures or the unfinished picture to the Duo link, or that sends an existing picture to the other tablet.
-  Safe path: only the Duo sheet talks to the link, it always starts blank, and leaving it closes the link first.
-- Flag Duo changes that can leave the two tablets with different pictures, such as applying messages in arrival order or adding a tool whose result depends on single pixels.
-  Safe path: both tablets order messages by the same fixed rule and compare fingerprints.
+- Flag any Duo request, address lookup or connection attempt that can happen before a grown-up's explicit action with the Duo PIN, and anything sent, accepted or shown before both adults have approved the check words for that exact pair.
+  Safe path: the code only finds a waiting invitation. Share connection details and open the drawing channel only after both approvals, and close on a mismatch or an abandoned approval.
+- Flag setup requests that carry anything beyond what pairing needs, codes or session data in web addresses, caches or logs, service credentials in the published app, records that outlive cancel, failure, success or expiry, and any relay, saved connection or automatic rejoin.
+  Safe path: HTTPS request bodies only, no caching, one written cleanup rule per outcome, and a new invitation for every session.
+- Flag any path that connects Free Draw, Coloring, Learn, My Pictures, photos or the unfinished picture to the Duo link, or that starts a Duo sheet from anything but blank paper.
+  Safe path: Duo has its own blank sheet and its own storage, and leaving it closes the link first.
+- Flag Duo changes that can leave the two tablets with different pictures or let a message misbehave: applying strokes in arrival order, adding a tool before it is tested for Duo, or drawing a message that is unknown, invalid or over the limits.
+  Safe path: the host numbers finished strokes, both render in that order, and anything outside the limits is rejected without being drawn.
 
 ### Paint leaks
 
