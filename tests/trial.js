@@ -96,6 +96,12 @@ function memory(){const m=new Map(),live=k=>{const e=m.get(k);if(e&&e.exp<=Date.
   { let stall=false;const h=await device(SVC,null,b=>stall&&b.do==='poll'?{after:new Promise(()=>{})}:null,true);await h.p.check('#agree');await h.p.click('#host');await h.p.waitForSelector('#codeShow:not([hidden])');stall=true;await sleep(5000);
     await h.p.clock.fastForward(601000);await sleep(300);await h.p.clock.fastForward(30000);await sleep(300);await h.p.clock.fastForward(30000);ok('a stalled request does not keep the code on the screen past its time',await h.p.waitForSelector('#again:not([hidden])',{timeout:8000}).then(()=>true,()=>false)&&!await h.p.isVisible('#codeShow'),await h.text('status'));
     stall=false;await sleep(800);ok('and the invitation is cancelled',h.calls[h.calls.length-1].do==='cancel'&&live()===0,h.calls.map(c=>c.do).slice(-3).join()+' '+store.keys('duo:').join());await h.cx.close() }
+  // the last "finished" message to the service fails
+  { const {h,j}=await pair({hookHost:b=>b.do==='done'?{status:503}:null});await words(h);await words(j);await h.p.click('#same');await j.p.click('#same');ok('both connect although the host\'s "finished" message keeps failing',await until(h,'^Connected')&&await until(j,'^Connected'));await sleep(6000);
+    const tries=h.calls.filter(c=>c.do==='done').length;ok('the host tries a few times and then stops asking',tries===3,String(tries));ok('meanwhile the pairing is still held by the service',live()>0);await h.p.click('#stop');await sleep(1000);
+    ok('and Stop still cancels it: nothing is left',h.calls[h.calls.length-1].do==='cancel'&&live()===0,h.calls.map(c=>c.do).slice(-3).join()+' '+store.keys('duo:inv:').join());await h.cx.close();await j.cx.close() }
+  { let n=0;const {h,j}=await pair({hookJoin:b=>b.do==='done'&&n++===0?{status:503}:null});await words(h);await words(j);await h.p.click('#same');await j.p.click('#same');await until(h,'^Connected');await until(j,'^Connected');await sleep(4000);
+    ok('a "finished" message that fails once is sent again, and the service then holds nothing',j.calls.filter(c=>c.do==='done').length===2&&live()===0,store.keys('duo:inv:').join());const before=j.calls.length;await j.p.click('#stop');await sleep(600);ok('after that, Stop asks the service nothing more',j.calls.length===before);await h.cx.close();await j.cx.close() }
  }
  if(G==='slow'){
   // the joiner's last request comes back late, after the link is already open

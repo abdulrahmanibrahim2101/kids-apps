@@ -106,6 +106,15 @@
       t0 = performance.now();
     }
     const refused = r => end(r.status === 404 ? 'gone' : 'service');
+    // Tell the service this side is finished, so it can wipe the pairing. The token is kept until the service
+    // has answered: if it never does, Stop or a closed link still cancels with it. A few tries, then no more.
+    async function finish() {
+      for (let n = 0; n < 3 && !over && token; n++) {
+        if (n) await new Promise(r => setTimeout(r, 2000));
+        if (over || !token) return;
+        try { const r = await call({ do: 'done', token }); if (r.status === 200 || r.status === 404) { token = ''; return; } } catch {}
+      }
+    }
 
     // One ordinary request at a time: each turn of the loop is either the approval or a poll, never both.
     async function step(cert) {
@@ -176,8 +185,7 @@
               if (o.status !== 200) return refused(o);
             }
             if (over) return;
-            const t = token; token = ''; // pairing is finished: the service is told, and never asked again
-            call({ do: 'done', token: t }).catch(() => {});
+            finish(); // pairing is finished: the service is told, and polling stops
             linked = true; if (!open) deadline = Date.now() + 30000; // the clock ends it if the link never opens
             return 'linked';
           }
