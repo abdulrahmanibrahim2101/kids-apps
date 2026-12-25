@@ -143,21 +143,23 @@ Known limits of the prototype: one paint layer, no zoom, twelve undo steps, the 
 
 | # | Milestone | What the painter notices | Status |
 |---|---|---|---|
-| A0 | Prototype paint engine | Everything listed above | In review |
+| A0 | Prototype paint engine | Everything listed above | Merged |
 | A1 | Layers | Several sheets of paint: add, hide, reorder, fade, merge. The outline is its own layer. A painting reopens with its layers | Not started |
 | A2 | Comfort | Two-finger zoom and pan, S Pen pressure and tilt, a resting palm ignored, longer undo, and speed on the real tablet (moving the paint to the graphics chip if needed) | Not started |
 | A3 | Color | A mixing tray beside the canvas, a color wheel, recent and saved palettes, thin glazes of see-through color | Not started |
 | A4 | More brushes | Flat, fan, fine round, sponge, spray, marker, pencil and charcoal, each with a few settings. Watercolor that runs and blooms on wet paper | Not started |
 | A5 | Light and surface | Move the light, choose canvas, linen or watercolor paper, matte or glossy, how strongly thick paint shows | Not started |
 | A6 | Pages for grown-ups | Original, more intricate coloring pages, and a reference photo beside the canvas that never leaves the device | Not started |
-| A7 | A place in the app | A calm entry to the Atelier from the home screen, the Atelier in the offline cache, and its look carried through | Not started |
+| A7 | A place in the app | A calm entry to the Atelier from the home screen, open to the child too, the Atelier in the offline cache, a way back that a child can find, and words a seven-year-old can read | Not started |
 | A8 | Keepsakes | Replay a painting stroke by stroke, and export it at full size | Not started |
 
-## For the owner to decide
+## Decided by the owner (2026-12-25)
 
-1. **Beside or instead.** The plan keeps the child's bright studio and adds the Atelier beside it. The other choice is to restyle the whole app in the Atelier's look.
-2. **Who may enter.** Open to her from the home screen, or behind the grown-ups question.
-3. **Order.** The plan puts layers first because it was asked for by name. Zoom and tablet speed (A2) may matter more in daily use.
+1. **Beside, not instead.** The child's bright studio stays as it is, and the Atelier sits beside it, for now.
+2. **She may use it too.** The Atelier is open from the home screen, not behind the grown-ups question. So everything in it must keep to the limits for screens a child can reach: nothing leaves the tablet, and no links out.
+3. **Brainstorm with the reviewer.** The questions in `docs/collab/ASTRA_BRAINSTORM_ATELIER.md` are put to Codex on the pull request, and the answers shape the order below.
+
+Still open: the order of A1 to A8. Layers come first unless the brainstorm or a trial on the real tablet says otherwise.
 
 ## Rules that stay
 
