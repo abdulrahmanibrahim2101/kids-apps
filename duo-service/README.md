@@ -25,6 +25,12 @@ These are deliberately not done yet. The plan says no promise about retention is
 - [ ] Turn off anything that would add tracking: Web Analytics, Speed Insights, log drains.
 - [ ] Put the findings in the table in `docs/collab/PLAN.md`, so the grown-up notice in the app says only what is true.
 
+## After it is live
+
+- [ ] Put the service's address in `drawing-studio/duo-config.js` (a pull request of its own, with a `VERSION` bump).
+- [ ] Both grown-ups open `…/drawing-studio/duo-trial.html` on the two real networks and follow it. Write down: connected or not, the time to connect, and the delay.
+- [ ] If the two networks cannot connect directly, say so in the plan. A relay is a separate decision for the owner.
+
 ## Test it
 
 `tests/run.sh service` runs every rule against a pretend store and clock, with no network.

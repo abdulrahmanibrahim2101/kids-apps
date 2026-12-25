@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Duo connection test</title>
+<style>
+  body{margin:0;font:18px/1.45 system-ui,sans-serif;background:#fffdf6;color:#2b2840}
+  main{max-width:34rem;margin:0 auto;padding:1.25rem}
+  h1{font-size:1.5rem;margin:.2rem 0 .6rem}
+  button{font:inherit;font-weight:700;padding:.7rem 1.1rem;border:3px solid #2b2840;border-radius:14px;background:#fff;color:#2b2840;min-height:48px}
+  button.go{background:#2a9d4f;color:#fff} button.stop{background:#ff5d73;color:#fff}
+  input{font:inherit;font-size:1.6rem;letter-spacing:.2em;width:9ch;padding:.4rem .6rem;border:3px solid #2b2840;border-radius:12px;text-align:center}
+  .big{font-size:2.4rem;font-weight:800;letter-spacing:.12em} .words{font-size:1.9rem;font-weight:800}
+  .box{border:2px solid rgba(43,40,64,.2);border-radius:14px;padding:.9rem 1rem;margin:.8rem 0;background:#fff}
+  .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center} small,.dim{color:#5b5870} [hidden]{display:none!important}
+  .on{background:#e2f6e8;border-color:#2a9d4f}
+</style>
+</head>
+<body>
+<main>
+  <h1>Duo connection test</h1>
+  <p class="dim">For grown-ups. This page only checks whether two devices in two places can connect. No drawing is sent.</p>
+
+  <section id="intro" class="box">
+    <p><b>Before you start, this is what is shared:</b></p>
+    <ul>
+      <li>The other device you approve learns this device's network address.</li>
+      <li>The pairing service (run by this family) sees the 6-digit code and the connection details, which include both network addresses, for at most a few minutes.</li>
+      <li>A public address-lookup server (<span id="stunName"></span>) sees this device's network address.</li>
+      <li>No names, pictures or messages are sent anywhere.</li>
+    </ul>
+    <p>Do this while you are talking to the other grown-up, on a call or in the same room.</p>
+    <label class="row"><input type="checkbox" id="agree" style="width:1.4rem;height:1.4rem"> I understand</label>
+  </section>
+
+  <section id="choose" class="box" hidden>
+    <div class="row"><button class="go" id="host">Start: get a code</button></div>
+    <p class="dim">or, if the other grown-up has a code:</p>
+    <div class="row"><input id="code" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="6-digit code"><button id="join">Join</button></div>
+  </section>
+
+  <section id="run" class="box" hidden>
+    <p id="status"></p>
+    <p id="codeShow" class="big" hidden></p>
+    <div id="check" hidden>
+      <p>Read these three words to the other grown-up. They must see the same three.</p>
+      <p class="words" id="words"></p>
+      <div class="row"><button class="go" id="same">They match</button><button class="stop" id="differ">They are different</button></div>
+    </div>
+    <div class="row"><button class="stop" id="stop">Stop</button><button id="again" hidden>Start again</button></div>
+    <p id="result" class="dim"></p>
+  </section>
+
+  <p id="notset" class="box" hidden>Duo is not set up yet, so there is nothing to test. Nothing was sent.</p>
+</main>
+<script src="duo-config.js"></script>
+<script src="duo-link.js"></script>
+<script src="duo-trial.js"></script>
+</body>
+</html>
