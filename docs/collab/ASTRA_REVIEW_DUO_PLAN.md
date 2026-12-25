@@ -1,3 +1,5 @@
+> This request was written for the first version of the Duo plan. The owner has since passed on Astra's review, and `PLAN.md` was revised after it. Kept for the record.
+
 You are the reviewer for this project. Claude wrote this plan at the owner's request. Nothing in it is built yet. Please don't change code in this task.
 
 Repo: https://github.com/abdulrahmanibrahim2101/kids-apps

@@ -26,7 +26,7 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 ## Limits that don't move
 
 - No ads, purchases, accounts, tracking, or chat. No links out of the app from any screen a child can reach.
-- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them, or a grown-up pairs a second tablet for Duo. Duo sends drawing strokes straight to that one tablet and nowhere else, and only Duo needs the internet.
+- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them, or a grown-up pairs a second tablet for Duo. Duo sends drawing lines straight to that one tablet and nowhere else, only from its own blank sheet, and only after a grown-up on each side has confirmed the other. Only Duo needs the internet.
 - Only original artwork and lessons. Never copy another app's drawings, characters, lessons, or look.
 - The repo is public. No names, photos, or personal details in it.
 
@@ -49,8 +49,14 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 
 ### Duo
 
-- Flag anything in Duo that a child can start or join without the grown-ups question, anything sent besides drawing messages (names, text, photos, device details), any drawing data that reaches or is stored by the pairing service, and any code that can be reused or that lets a third device in.
-  Safe path: keep pairing behind the grown-ups question on both tablets, send strokes only over the direct encrypted link, and keep codes single-use and short-lived.
+- Flag anything in Duo that a child can start or join without the grown-ups question or while Duo is switched off, and anything sent before both grown-ups have confirmed the check words.
+  Safe path: keep pairing behind the grown-ups question and the Duo switch on both tablets, and open the drawing channel only after both confirmations.
+- Flag anything sent besides drawing messages (names, text, photos, device details), any drawing data that reaches or is stored by the pairing service, anything the service logs or keeps after pairing, and any code that can be reused or that lets a third device in.
+  Safe path: send lines only over the direct encrypted link, and keep codes single-use, short-lived and deleted on pairing.
+- Flag any path that connects Free Draw, Coloring, Learn, My Pictures or the unfinished picture to the Duo link, or that sends an existing picture to the other tablet.
+  Safe path: only the Duo sheet talks to the link, it always starts blank, and leaving it closes the link first.
+- Flag Duo changes that can leave the two tablets with different pictures, such as applying messages in arrival order or adding a tool whose result depends on single pixels.
+  Safe path: both tablets order messages by the same fixed rule and compare fingerprints.
 
 ### Paint leaks
 
