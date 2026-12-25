@@ -507,7 +507,8 @@ const ease = t => t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 function startStepAnim(help = false) {
   cancelAnimationFrame(raf);
   if (onOwn() && !stepNow().follow && !help) { anim = null; drawGuide(); return; }
-  const paths = stepNow().paths, lens = paths.map(lenOf), total = lens.reduce((a, b) => a + b, 0);
+  // at the end of her own route, Help shows the whole example once more
+  const paths = st.done ? stepsNow().flatMap(x => x.paths) : stepNow().paths, lens = paths.map(lenOf), total = lens.reduce((a, b) => a + b, 0);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   anim = { t0: performance.now(), dur: reduced ? 1 : Math.min(4200, Math.max(1200, total * 1.7)), paths, lens, total, hold: help ? 2000 : 0 };
   raf = requestAnimationFrame(tick);
@@ -521,33 +522,39 @@ function tick(now) {
 function drawGuide(k = 1) {
   gctx.clearRect(0, 0, W, H);
   if (st.mode !== 'learn') return;
+  lctx.clearRect(0, 0, W, H); // the top sheet is only borrowed while Help plays
   if (outlined()) drawLineArt(gctx, st.lesson, outlineUpto()); // part of the picture: also saved
   else if (!st.guide || (st.finish === 'mine' && st.done)) return; // a finished picture shows only what is saved
-  const steps = stepsNow(), doneUpto = outlined() ? 0 : st.done ? steps.length : st.step;
-  gctx.save(); gctx.scale(K, K); gctx.lineCap = gctx.lineJoin = 'round';
-  gctx.strokeStyle = onOwn() ? '#dcdee8' : '#c3c6d4'; gctx.lineWidth = 7;
+  // Help on her own route plays above her drawing, so paint can't hide it. It is never saved and never holds paint.
+  const top = onOwn() && anim && anim.hold, g = top ? lctx : gctx;
+  const steps = stepsNow(), doneUpto = outlined() || (top && st.done) ? 0 : st.done ? steps.length : st.step;
+  g.save(); g.scale(K, K); g.lineCap = g.lineJoin = 'round';
+  g.strokeStyle = onOwn() ? '#dcdee8' : '#c3c6d4'; g.lineWidth = 7;
   for (let i = 0; i < doneUpto; i++) {
     // on her own route, keep only the parts she was shown, and nothing once the drawing is hers
-    if (onOwn() && !(anim && anim.hold) && (st.done || steps[st.step].clean || !steps[i].follow)) continue;
-    for (const d of steps[i].paths) gctx.stroke(P2D(d));
+    if (onOwn() && !top && (st.done || steps[st.step].clean || !steps[i].follow)) continue;
+    for (const d of steps[i].paths) g.stroke(P2D(d));
   }
-  if (!st.done && anim) {
+  if (anim && (!st.done || top)) {
     let left = ease(k) * anim.total, head = null;
-    gctx.strokeStyle = 'rgba(58,134,255,.8)'; gctx.lineWidth = 10;
+    const line = d => { // a white edge keeps the blue readable on any color she has painted
+      if (top) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 17; g.stroke(P2D(d)); }
+      g.strokeStyle = top ? 'rgb(58,134,255)' : 'rgba(58,134,255,.8)'; g.lineWidth = 10; g.stroke(P2D(d));
+    };
     anim.paths.forEach((d, i) => {
       const L = anim.lens[i];
       if (left <= 0) return;
-      if (left >= L) { gctx.setLineDash([]); gctx.stroke(P2D(d)); }
-      else { gctx.setLineDash([left, L + 20]); gctx.stroke(P2D(d)); measure.setAttribute('d', d); head = measure.getPointAtLength(left); }
+      if (left >= L) { g.setLineDash([]); line(d); }
+      else { g.setLineDash([left, L + 20]); line(d); measure.setAttribute('d', d); head = measure.getPointAtLength(left); }
       left -= L;
     });
-    gctx.setLineDash([]);
+    g.setLineDash([]);
     if (head) {
-      gctx.fillStyle = '#ff5d73'; gctx.strokeStyle = '#fff'; gctx.lineWidth = 5;
-      gctx.beginPath(); gctx.arc(head.x, head.y, 15, 0, Math.PI * 2); gctx.fill(); gctx.stroke();
+      g.fillStyle = '#ff5d73'; g.strokeStyle = '#fff'; g.lineWidth = 5;
+      g.beginPath(); g.arc(head.x, head.y, 15, 0, Math.PI * 2); g.fill(); g.stroke();
     }
   }
-  gctx.restore();
+  g.restore();
 }
 function setGuide(on) {
   st.guide = on; barrierKey = '';
@@ -606,7 +613,7 @@ function updateStepBar() {
     `<i class="${st.done || i < st.step ? 'done' : i === st.step ? 'now' : ''}"></i>`).join('');
   $('#stepText').textContent = stepText();
   $('#prevStep').disabled = !st.done && st.step === 0;
-  $('#replayStep').disabled = st.done;
+  $('#replayStep').disabled = st.done && !onOwn(); // on her own route, Help stays to the very end
   $('#nextStep').hidden = st.done;
   $('#nextStep span').textContent = st.step === n - 1 ? 'Done!' : st.looked ? 'Keep going' : 'Next';
   $('#stepsBar').classList.toggle('finished', st.done);
@@ -644,7 +651,7 @@ $('#nextStep').addEventListener('click', async () => {
   if (st.step < stepsNow().length - 1) { sfx.step(); setStep(st.step + 1); } else finish();
 });
 $('#prevStep').addEventListener('click', () => { if (st.done) { setStep(stepsNow().length - 1); selectTool('pencil'); } else if (st.step > 0) setStep(st.step - 1); });
-$('#replayStep').addEventListener('click', () => { if (!st.guide) setGuide(true); startStepAnim(onOwn() && !stepNow().follow); speak(stepText()); });
+$('#replayStep').addEventListener('click', () => { if (!st.guide) setGuide(true); startStepAnim(onOwn() && (st.done || !stepNow().follow)); speak(stepText()); });
 $('#speakStep').addEventListener('click', () => speak(stepText(), true));
 $('#guideToggle').addEventListener('click', () => {
   if (st.finish && !onOwn()) { switchFinish(); return; }

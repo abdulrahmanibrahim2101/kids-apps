@@ -12,7 +12,7 @@ if [ "$1" = autosave ]; then
 elif [ "$1" = leaks ]; then
   P=; for g in pages finish; do for o in land port; do go leaks.js $g $o & P="$P $!"; done; done; wait $P
 else
-  for set in "original try skip" "spill parent update"; do P=; for g in $set; do for o in land port; do go butterfly.js $g $o & P="$P $!"; done; done; wait $P; done
+  for set in "original try skip" "spill parent update" "help"; do P=; for g in $set; do for o in land port; do go butterfly.js $g $o & P="$P $!"; done; done; wait $P; done
 fi
 bad=0
 for f in "$OUT"/*.txt; do echo "$(basename $f .txt): $(grep -c ^PASS $f) pass; $(tail -1 $f)"; grep -E "^FAIL|CRASH" $f; grep -q "ALL PASS" $f || bad=1; done
