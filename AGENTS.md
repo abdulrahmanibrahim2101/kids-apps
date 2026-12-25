@@ -4,7 +4,7 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. The fir
 
 ## How it works
 
-- Plain HTML, CSS and JavaScript. No build step, no framework, no server.
+- Plain HTML, CSS and JavaScript. No build step, no framework. The app itself needs no server. The one exception is the Duo pairing service in `duo-service/` (see the plan), which only introduces two tablets to each other.
 - `drawing-studio/lessons.js`: all lesson content, as SVG paths on a 1000 x 750 sheet. Each lesson is also a coloring page.
 - `drawing-studio/app.js`: screens, drawing, paint bucket, guided steps, gallery, grown-ups area.
 - `drawing-studio/sw.js`: offline support. It serves saved copies first, and only fetches new ones when `VERSION` changes.
@@ -26,7 +26,7 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 ## Limits that don't move
 
 - No ads, purchases, accounts, tracking, or chat. No links out of the app from any screen a child can reach.
-- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them.
+- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them, with one exception for Duo: only an explicitly authorized Duo session may share new Free Draw strokes with one verified tablet. Only the setup data necessary to connect the pair may reach the approved pairing and address lookup services. Disclose which services and peers see connection metadata, and how long it may persist. Never include drawings, photos, drafts, gallery items, profile data or free text in setup requests. Allow only validated drawing operations and the minimum session controls on the direct link. No background pairing, saved connections, remote imports or relay fallback. Adding a relay needs a separate decision.
 - Only original artwork and lessons. Never copy another app's drawings, characters, lessons, or look.
 - The repo is public. No names, photos, or personal details in it.
 
@@ -46,6 +46,17 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 
 - Flag anything a child can reach that opens an outside page, sends data out, or skips the grown-ups question.
   Safe path: put it behind the grown-ups question, or leave it out. The Google Fonts request that is already there is known.
+
+### Duo
+
+- Flag any Duo request, address lookup or connection attempt that can happen before a grown-up's explicit action with the Duo PIN, and anything sent, accepted or shown before both adults have approved the check words for that exact pair.
+  Safe path: the code only finds a waiting invitation. Share connection details and open the drawing channel only after both approvals, and close on a mismatch or an abandoned approval.
+- Flag setup requests that carry anything beyond what pairing needs, codes or session data in web addresses, caches or logs, service credentials in the published app, records that outlive cancel, failure, success or expiry, and any relay, saved connection or automatic rejoin.
+  Safe path: HTTPS request bodies only, no caching, one written cleanup rule per outcome, and a new invitation for every session.
+- Flag any path that connects Free Draw, Coloring, Learn, My Pictures, photos or the unfinished picture to the Duo link, or that starts a Duo sheet from anything but blank paper.
+  Safe path: Duo has its own blank sheet and its own storage, and leaving it closes the link first.
+- Flag Duo changes that can leave the two tablets with different pictures or let a message misbehave: applying strokes in arrival order, adding a tool before it is tested for Duo, or drawing a message that is unknown, invalid or over the limits.
+  Safe path: the host numbers finished strokes, both render in that order, and anything outside the limits is rejected without being drawn.
 
 ### Paint leaks
 

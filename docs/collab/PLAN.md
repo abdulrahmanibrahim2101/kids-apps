@@ -22,3 +22,102 @@ The owner tries milestone 1 on the real tablet with the child, without coaching,
 - She uses both finger and S Pen.
 - She likes a mix of inventing and careful coloring.
 - New pictures stay switched off in Grown-ups until the owner enables them.
+
+# Plan: Duo, and tools the owner likes in other drawing apps
+
+Proposed on 2026-12-25 at the owner's request. Astra reviewed the first version and asked for changes (verdict: changes needed). This version follows that review: who is verified and how, a precise privacy exception, one agreed order for marks, Duo kept apart from personal artwork, a connection trial on the real networks early, and smaller pull requests. Merging this file is the owner's approval. Nothing here is built yet.
+
+## Order of work
+
+Lessons come first for learning: milestone 4 (cat poses), then 5 (garden scene), then 6 together with T3 (offline drawing ideas). Duo runs alongside in the small steps below, starting with the pieces that prove two homes can connect at all.
+
+## Duo: two family members draw one picture from two tablets
+
+The first version is deliberately small: one blank sheet and one crayon each.
+
+### The rule that changes
+
+`AGENTS.md` gets this exception, and nothing wider:
+
+> Only an explicitly authorized Duo session may share new Free Draw strokes with one verified tablet. Only the setup data necessary to connect the pair may reach the approved pairing and address lookup services. Disclose which services and peers see connection metadata, and how long it may persist. Never include drawings, photos, drafts, gallery items, profile data or free text in setup requests. Allow only validated drawing operations and the minimum session controls on the direct link. No background pairing, saved connections, remote imports or relay fallback. Adding a relay needs a separate decision.
+
+### Who is on the other side
+
+- The multiplication question only deters a child. It does not prove an adult. Duo therefore has its own lock: a Duo PIN that a grown-up sets in Grown-ups on that tablet. Limit: a child who learns the PIN can start Duo, so the PIN is asked fresh for every session and can be changed.
+- Duo is off on a tablet until a grown-up switches it on, and stays hidden from the child while it is being tested.
+- The 6-digit code only finds a waiting invitation. It does not admit anyone. The first device to claim a code may be the wrong one.
+- When a device claims the code, both tablets show the same check words before any connection details are shared with the other side. The words come from both tablets' link keys, exchanged so that the pairing service cannot forge a match. The two adults compare the words over the call or conversation they already trust, and each approves.
+- Each approval is a small setup message to the pairing service, tied to that exact pair. The service releases the connection details only once it holds both approvals, so each tablet learns of the other's approval from the service and no direct link exists before then. The link must then prove the same keys, or it closes. No drawing is sent, accepted or shown until both have approved. A mismatch, a refusal or an abandoned approval closes everything.
+- An invitation can produce at most one verified pair. Even a valid stroke can spell a message, which is why the person is verified and not only the device count.
+- A visible "Drawing together" marker and a one-tap Stop button stay on both tablets. Stop closes the link and clears anything waiting to be sent. Rejoining needs a new invitation. Reload, sleep and going back to solo drawing never restart sharing.
+
+### What is shared, with whom, for how long
+
+| Who | What they see | How long |
+|---|---|---|
+| The other, verified tablet | New crayon strokes on the Duo sheet, the few session controls, and this tablet's network address (a direct link reveals it) | During the session |
+| The pairing service (owner's Vercel account) and its store | The code, the link keys, and the connection description, which contains network addresses | Until pairing succeeds, fails, is cancelled or expires. Each case has a written cleanup rule |
+| Vercel and the store provider | Their own request records, such as time, address and path | Whatever their settings keep. This is checked and written down in D2a before any promise is made |
+| The address lookup (STUN) server | The tablet's network address and protocol details | Outside our control. Named to the grown-up |
+
+- Setup requests never contain drawings, photos, drafts, gallery items, names or free text.
+- Codes, session tokens and connection descriptions go in HTTPS request bodies only: never in web addresses, caches or app logs. Responses are not cached and bodies are not logged.
+- Service credentials stay on the service, never in the published app.
+- No Duo request, address lookup or connection attempt happens before a grown-up's explicit action. The service worker's offline fallback must not answer or cache Duo requests.
+- No relay. If two networks cannot connect directly, Duo says so and ordinary drawing carries on. A relay would change who carries the traffic and needs a separate decision by the owner.
+- The grown-up is shown this list in plain words before the first session.
+
+### One picture when both draw at once
+
+- One tablet, the host, numbers every finished stroke for both. A stroke shows at once as a preview on the tablet that draws it, and both tablets render finished strokes in the host's order. Where two colors cross, both tablets show the same one on top.
+- Strokes use fixed paper coordinates and state their color and width outright.
+- The rules cover duplicates, gaps in the numbering, a stroke interrupted halfway, and previews still waiting when someone saves.
+- Limits on message size, points per stroke, coordinate range, allowed tools, drawing rate and queued data. Anything unknown, invalid or too large is rejected without being drawn, and cannot freeze the app.
+- First version: opaque crayon only. Paint bucket, eraser, Start over, rainbow and any textured brush stay out of Duo until each is tested separately. Solo tools are unchanged.
+- Undo is hidden in the first Duo trial, because today's Undo restores the whole sheet and would remove the partner's marks. Taking back only your own stroke comes later, by replaying the agreed history.
+
+### Kept apart from her own artwork
+
+- Duo has its own blank sheet and its own storage. Both sides start blank after both have approved. Neither side can start from a photo, a gallery picture, a lesson or an existing draft.
+- The app has one slot for the unfinished picture. Duo must not use or disturb it: a solo draft survives entering and leaving Duo and stays on its own tablet.
+- Each side can save its own copy. There is no shared delete, and nothing drawn later in solo mode is ever sent. A new session never sends old marks.
+- If the link drops, each side keeps and can save what it has.
+
+### Milestones
+
+| # | Milestone | What it is | Status |
+|---|---|---|---|
+| D1 | Two sheets, one order | A local prototype inside the tests: two canvases exchanging Free Draw crayon strokes, with the host's numbering. Tests for crossed strokes, order and duplicates. Solo drawing, saving and Undo stay exactly as they are. No network | Not started |
+| D2a | Pairing service | The service in `duo-service/` with a managed Redis store from the Vercel Marketplace: single atomic claim of an invitation, expiry, quotas, cleanup and a check of what is logged. It handles no drawing data. Created on the owner's Vercel account only when the owner says so | Not started |
+| D2b | Connection-only trial | Adults only: pair, compare check words, approve, see "connected", cancel and time out, on the two real networks. No drawing. This comes before D1 is taken any further, because two windows on one computer do not show that the two homes can connect | Not started |
+| D3a | Draw together | Two blank sheets, a crayon each at the same time, the connection marker, Stop, losing the link, and saving a local copy. Still hidden from the child | Not started |
+| D3b | Release | The Duo switch and PIN in Grown-ups, and the real-device checks. Switched on for the child only after the owner accepts the result. Other tools arrive later, one tested change at a time | Not started |
+
+### Decisions taken from the review
+
+1. **Undo:** hidden in the first Duo trial.
+2. **Joining:** both start blank after mutual approval. A solo draft is kept separately.
+3. **Polling:** yes, while pairing only. It starts at one second and slows while waiting, with one request at a time per tablet, and stops on cancel, success, timeout or when the app goes to the background. The 60-second handshake timer starts when a partner claims the invitation, and the host's waiting screen agrees with the invitation's expiry.
+4. **Storage:** managed Redis through the Vercel Marketplace, such as Upstash. Short-lived records, one atomic claim per invitation, and separate private credentials for host and joiner after pairing. Limits on creating, guessing and polling, per invitation, per source and overall. A cap on rooms and on payload size. The same plain refusal for every unusable code. If the limiter or the store fails, new joins are refused. Rate-limit records are kept apart from session records.
+
+### Done when
+
+- [ ] No Duo request, address lookup or connection attempt before a grown-up's explicit action. Checked in lessons, the gallery and offline startup, apart from the existing font request
+- [ ] A wrong first claimant, a cancelled approval, mismatched check words, two claimants at once and old session credentials all lead to no drawing being exchanged. One invitation gives at most one verified pair
+- [ ] No code or session data in web addresses, caches or app logs. The providers' retention and the expiry of abandoned records are checked and written down
+- [ ] Two tablets on the intended separate networks connect, and a failed direct connection is also tried. Recorded: the outcome, the time to connect and the delay of remote marks. For the pilot, of 20 strokes in each direction at least 19 appear on the other tablet within half a second
+- [ ] Crossing colors drawn at the same moment, duplicate messages, an interrupted stroke and a disconnect during Save: both sides agree on finished strokes and overlap colors once in step, each keeps and can save its own work, and a fresh session never sends old marks
+- [ ] Stop works at once on either side. Reload, sleep and returning to solo drawing do not restart sharing. Invalid or oversized messages never draw and never freeze the app
+- [ ] An existing solo draft survives entering and leaving Duo, stays local, and never reaches the other tablet or the pairing service. Saved pictures still open offline
+
+## Tools the owner likes in PENUP
+
+Ideas only. No artwork, lessons or look is copied from any other app.
+
+| # | Milestone | What the child notices | Status |
+|---|---|---|---|
+| T3 | Drawing ideas | Built together with milestone 6: an offline idea to try, and redraw challenges such as "draw this cat jumping the other way" | Not started |
+| T2 | New brushes, one at a time | First a marker, or a pastel for shadows. Each brush is its own small change | Not started |
+| T1 | Draw on a photo | Put off for now, as is the spray brush. If it returns: the photo is chosen behind the grown-up lock, the owner decides whether the photo itself is kept in saved pictures and drafts, and photos never enter Duo | Deferred |
+
+Left out on purpose: posting drawings, comments, followers and any other social feature. Full layers and moving parts of a drawing stay out for now, as the first brief decided.
