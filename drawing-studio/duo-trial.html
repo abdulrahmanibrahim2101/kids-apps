@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Duo connection test</title>
+<style>
+  body{margin:0;font:18px/1.45 system-ui,sans-serif;background:#fffdf6;color:#2b2840}
+  main{max-width:34rem;margin:0 auto;padding:1.25rem}
+  h1{font-size:1.5rem;margin:.2rem 0 .6rem}
+  button{font:inherit;font-weight:700;padding:.7rem 1.1rem;border:3px solid #2b2840;border-radius:14px;background:#fff;color:#2b2840;min-height:48px}
+  button.go{background:#2a9d4f;color:#fff} button.stop{background:#ff5d73;color:#fff}
+  input{font:inherit;font-size:1.6rem;letter-spacing:.2em;width:9ch;padding:.4rem .6rem;border:3px solid #2b2840;border-radius:12px;text-align:center}
+  .big{font-size:2.4rem;font-weight:800;letter-spacing:.12em} .words{font-size:1.9rem;font-weight:800}
+  .box{border:2px solid rgba(43,40,64,.2);border-radius:14px;padding:.9rem 1rem;margin:.8rem 0;background:#fff}
+  .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center} small,.dim{color:#5b5870} [hidden]{display:none!important}
+  .on{background:#e2f6e8;border-color:#2a9d4f}
+</style>
+</head>
+<body>
+<main>
+  <h1>Duo connection test</h1>
+  <p class="dim">For grown-ups. This page only checks whether two devices in two places can connect. No drawing is sent.</p>
+
+  <section id="intro" class="box">
+    <p><b>Before you start, this is what is shared:</b></p>
+    <ul>
+      <li><b>The other device</b> you approve learns this device's network address.</li>
+      <li><b>The pairing service</b> is run by this family on Vercel, and keeps its short-lived records at Upstash. It sees the 6-digit code, and after both of you approve, the connection details, which include both network addresses.</li>
+      <li><b>How long it keeps them:</b> an unused code, up to 10 minutes. A pairing in progress, up to 2 minutes from the moment the other side joins. Both are deleted as soon as you connect or either of you stops. Only the used-up code number stays set aside until its 10 minutes are over, so that nobody else is given it.</li>
+      <li><b>Not yet known:</b> how long Vercel and Upstash keep their own technical logs of these requests, which include network addresses. This has not been checked yet.</li>
+      <li><b>An address-lookup server</b> (<span id="stunName"></span>, run by Cloudflare) sees this device's network address. How long it keeps that has not been checked yet either.</li>
+      <li>No names, pictures, drawings or messages are sent anywhere.</li>
+    </ul>
+    <p>Do this while you are talking to the other grown-up, on a call or in the same room.</p>
+    <label for="svc"><b>Address of the test service</b> <small>(the owner has it; it is not kept on this device)</small></label>
+    <input id="svc" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-size:1rem;letter-spacing:0;width:100%;text-align:left;margin:.3rem 0 .8rem">
+    <label class="row"><input type="checkbox" id="agree" style="width:1.4rem;height:1.4rem"> I understand</label>
+  </section>
+
+  <section id="choose" class="box" hidden>
+    <div class="row"><button class="go" id="host">Start: get a code</button></div>
+    <p class="dim">or, if the other grown-up has a code:</p>
+    <div class="row"><input id="code" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="6-digit code"><button id="join">Join</button></div>
+  </section>
+
+  <section id="run" class="box" hidden>
+    <p id="status"></p>
+    <p id="codeShow" class="big" hidden></p>
+    <div id="check" hidden>
+      <p>Read these three words to the other grown-up. They must see the same three.</p>
+      <p class="words" id="words"></p>
+      <div class="row"><button class="go" id="same">They match</button><button class="stop" id="differ">They are different</button></div>
+    </div>
+    <div class="row"><button class="stop" id="stop">Stop</button><button id="again" hidden>Start again</button></div>
+    <p id="result" class="dim"></p>
+  </section>
+
+</main>
+<script src="duo-config.js"></script>
+<script src="duo-link.js"></script>
+<script src="duo-trial.js"></script>
+</body>
+</html>
