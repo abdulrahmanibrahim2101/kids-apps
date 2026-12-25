@@ -79,6 +79,7 @@ if(G==='page'){
  const app=fs.readFileSync(path.join(NEW,'index.html'),'utf8')+fs.readFileSync(path.join(NEW,'app.js'),'utf8');ok('the app she uses does not link to the prototype',!/atelier/i.test(app));
 }
 if(G==='keep'){
+ await p.selectOption('#page','sun');ok('choosing an outline on an untouched sheet is not unsaved work',!await A(()=>ATELIER.unsaved()));await p.selectOption('#page','');
  const asks=[];let answer=false;p.on('dialog',d=>{asks.push(d.message());answer?d.accept():d.dismiss()});
  const arts=()=>A(()=>new Promise(res=>{const q=indexedDB.open('doodle-studio',1);q.onupgradeneeded=()=>q.result.createObjectStore('art',{keyPath:'id'});q.onsuccess=()=>{const g=q.result.transaction('art').objectStore('art').getAll();g.onsuccess=()=>{q.result.close();res(g.result.map(a=>({id:a.id,title:a.title})))}}}));
  const save=async()=>{await p.click('#save');await p.waitForFunction(()=>!document.getElementById('note').hidden,null,{timeout:15000});const t=await p.textContent('#note');await p.evaluate(()=>{document.getElementById('note').hidden=true});return t};
@@ -88,10 +89,12 @@ if(G==='keep'){
  await p.click('#clear');ok('New with unsaved paint asks first too',asks.length===2&&(await at(350,200)).cover>.5);
  ok('saving works',await save()==='Saved in My Pictures'&&!await A(()=>ATELIER.unsaved()));await p.click('#clear');ok('after saving, New does not ask',asks.length===2&&(await at(350,200)).cover===0);
  await line([[200,200],[500,200]]);await line([[200,300],[500,300]]);await save();await p.click('#undo');ok('Undo after saving makes the painting unsaved again',await A(()=>ATELIER.unsaved()));await p.click('#clear');ok('so New asks, and the changed painting stays',asks.length===3&&(await at(350,200)).cover>.5&&(await at(350,300)).cover===0);
+ // the outline is part of the picture
+ await save();await p.selectOption('#page','sun');ok('changing the outline after saving makes the painting unsaved',await A(()=>ATELIER.unsaved()));await p.click('.back');await p.waitForTimeout(200);ok('so Back asks',asks.length===4&&/atelier\.html/.test(p.url()));await p.selectOption('#page','');
  // a stroke made while a save is still running
  await save();await p.evaluate(()=>{const t=HTMLCanvasElement.prototype.toBlob;window.__slow=true;HTMLCanvasElement.prototype.toBlob=function(cb,...a){const go=()=>t.call(this,cb,...a);window.__slow?setTimeout(go,1200):go()}});
  await line([[200,500],[500,500]]);await p.click('#save');await p.waitForTimeout(200);await line([[200,600],[500,600]]);await p.waitForFunction(()=>!document.getElementById('note').hidden,null,{timeout:15000});await p.evaluate(()=>{window.__slow=false;document.getElementById('note').hidden=true});
- ok('a stroke made while saving is still counted as unsaved',await A(()=>ATELIER.unsaved()));await p.click('#clear');ok('so New asks before wiping it',asks.length===4&&(await at(350,600)).cover>.5);
+ ok('a stroke made while saving is still counted as unsaved',await A(()=>ATELIER.unsaved()));await p.click('#clear');ok('so New asks before wiping it',asks.length===5&&(await at(350,600)).cover>.5);
  ok('a failed save says so and keeps the painting',await (async()=>{await p.evaluate(()=>{window.__open=indexedDB.open;IDBFactory.prototype.open=function(){throw new Error('no')}});const t=await save();await p.evaluate(()=>{delete IDBFactory.prototype.open;IDBFactory.prototype.open=window.__open.constructor===Function?Object.getPrototypeOf(indexedDB).open:window.__open});return /could not be saved/.test(t)&&await A(()=>ATELIER.unsaved())&&(await at(350,600)).cover>.5})());
  // a picture already in My Pictures is never written over
  answer=true;await p.reload();answer=false;await p.waitForTimeout(300);const had=await arts();await p.evaluate(()=>{Date.now=()=>1700000000000});

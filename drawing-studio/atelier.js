@@ -127,7 +127,7 @@
   const streak = new Float32Array(32);
   let paintC = [0, 0, 0], load = 1, masked = false, undoNow = null, last = null, lastAngle = 0, carry = 0;
   // rev counts every change to the painting, Undo included. The painting is unsaved while rev differs from savedRev.
-  let rev = 0, savedRev = 0, strokes = 0, dried = 0, dryLog = 0;
+  let rev = 0, savedRev = 0, painted = false, strokes = 0, dried = 0, dryLog = 0;
   const unsaved = () => rev !== savedRev;
 
   /* undo: before a stroke changes a 100 x 100 tile for the first time, the tile is kept */
@@ -291,7 +291,7 @@
   const lift = e => {
     if (e.pointerId !== active) return;
     active = null;
-    if (undoNow && undoNow.size) { undoNow.dried = dried; undoNow.dryLog = dryLog; undo.push(undoNow); if (undo.length > 12) undo.shift(); $('#undo').disabled = false; rev++; }
+    if (undoNow && undoNow.size) { undoNow.dried = dried; undoNow.dryLog = dryLog; undo.push(undoNow); if (undo.length > 12) undo.shift(); $('#undo').disabled = false; rev++; painted = true; }
     undoNow = null;
   };
   stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel', lift);
@@ -353,12 +353,13 @@
   $('#inside').addEventListener('change', e => { st.inside = e.target.checked; });
   $('#drying').addEventListener('change', e => { st.drying = e.target.value; });
   $('#page').innerHTML = '<option value="">Blank canvas</option>' + LESSONS.map(l => `<option value="${l.id}">${l.title}</option>`).join('');
-  $('#page').addEventListener('change', e => setPage(e.target.value));
+  // the outline is part of the saved picture, so on a sheet that has paint, changing it is a change to the painting
+  $('#page').addEventListener('change', e => { setPage(e.target.value); if (painted) rev++; });
   $('#undo').addEventListener('click', undoLast);
   $('#dry').addEventListener('click', dryAll);
   $('#clear').addEventListener('click', () => {
     if (unsaved() && !confirm('Start a fresh canvas? This painting has changes that are not saved.')) return;
-    for (const [arr] of LAYERS) arr.fill(0); undo.length = 0; $('#undo').disabled = true; rev++; savedRev = rev; touch(0, 0, W - 1, H - 1);
+    for (const [arr] of LAYERS) arr.fill(0); undo.length = 0; $('#undo').disabled = true; rev++; savedRev = rev; painted = false; touch(0, 0, W - 1, H - 1);
   });
 
   // leaving with unsaved work asks first
