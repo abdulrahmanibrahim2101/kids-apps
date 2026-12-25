@@ -289,8 +289,16 @@
 
   /* ---------- pointer ----------
      One finger, a mouse or the pen paints. Two fingers zoom and move the sheet, and never paint.
-     While the pen is in use, and for a moment after, touches are ignored: that is the hand resting on the glass. */
-  let active = null, lastPen = -1e9, zoom = 1, panX = 0, panY = 0, pinch = null, afterPinch = false;
+     While the pen is on or near the glass, and for a moment after, touches are ignored: that is the resting hand.
+     The rules, in one place:
+       - A stroke begins on the sheet. From then on its moves and its end are followed anywhere on the page,
+         so nothing is lost when a finger slides off the sheet.
+       - Exactly two fingers zoom. Whenever the number of fingers changes, zooming starts afresh from where
+         they are now, so a third finger or a lifted one cannot make the sheet jump.
+       - Once two fingers have been down, no finger paints or picks until all are lifted.
+       - The pen always wins: a mark the hand began is taken back the moment the pen touches or comes near.
+       - Picking a color with a finger happens when the finger lifts, so a pinch never picks. */
+  let active = null, penDown = null, lastPen = -1e9, zoom = 1, panX = 0, panY = 0, pinch = null, afterPinch = false, pickWith = null;
   const fingers = new Map(); // touches now on the sheet: id -> {x, y}
   const pos = e => { const r = view.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height, p: e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.6 }; };
   const stage = $('#stage'), easel = stage.parentElement;
@@ -309,7 +317,6 @@
   }
   function dropStroke() { // a stroke that turns out to be the start of a two-finger move is taken back as if it never began
     if (active === null) return;
-    try { stage.releasePointerCapture(active); } catch {}
     active = null;
     if (undoNow) for (const t of undoNow.values()) {
       LAYERS.forEach(([arr, n], li) => { for (let y = 0; y < t.h; y++) arr.set(t.data[li].subarray(y * t.w * n, (y + 1) * t.w * n), ((t.y0 + y) * W + t.x0) * n); });
@@ -318,29 +325,38 @@
     undoNow = null;
   }
   const spread = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
-  stage.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'pen') lastPen = performance.now();
-    if (e.pointerType === 'touch') {
-      if (performance.now() - lastPen < 800) return; // the resting hand
-      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (fingers.size === 2) { dropStroke(); const g = spread(); pinch = { ...g, zoom, panX, panY }; afterPinch = true; e.preventDefault(); return; }
-      if (fingers.size > 2 || afterPinch) return;
-    }
-    if (active !== null || e.button > 0) return;
-    e.preventDefault();
-    const p = pos(e);
-    if (st.picking) { pick(Math.max(0, Math.min(W - 1, p.x | 0)), Math.max(0, Math.min(H - 1, p.y | 0))); return; }
-    if (!layers[cur].visible) { say('This layer is hidden. Show it, or choose another, to paint.'); return; }
-    active = e.pointerId; try { stage.setPointerCapture(e.pointerId); } catch {}
+  const rebase = () => { pinch = fingers.size === 2 ? { ...spread(), zoom, panX, panY } : null; }; // zooming starts afresh from the fingers as they are now
+  const handResting = () => penDown !== null || performance.now() - lastPen < 800;
+  const inSheet = p => p.x >= 0 && p.y >= 0 && p.x < W && p.y < H;
+  function begin(e, p) {
+    active = e.pointerId;
     undoNow = new Map(); last = null; load = 1; carry = 0;
     paintC = st.color.slice();
     strokes++; let seed = (strokes * 2654435761) >>> 0; // each stroke has its own bristles, the same on every run
     for (let i = 0; i < 32; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; streak[i] = 0.25 + 0.75 * seed / 4294967296; }
     masked = st.inside && !!st.page && findRegion(Math.max(0, Math.min(W - 1, p.x | 0)), Math.max(0, Math.min(H - 1, p.y | 0)));
     stroke(p.x, p.y, p.p);
+  }
+  stage.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    const pen = e.pointerType === 'pen', finger = e.pointerType === 'touch';
+    if (pen) { lastPen = performance.now(); penDown = e.pointerId; dropStroke(); fingers.clear(); pinch = null; afterPinch = false; pickWith = null; } // the pen wins over whatever the hand was doing
+    if (finger) {
+      if (handResting()) return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size >= 2) { dropStroke(); pickWith = null; afterPinch = true; rebase(); e.preventDefault(); return; }
+      if (afterPinch) return;
+    }
+    if (active !== null) return;
+    e.preventDefault();
+    const p = pos(e);
+    if (st.picking) { if (finger) pickWith = e.pointerId; else if (inSheet(p)) pick(p.x | 0, p.y | 0); return; }
+    if (!layers[cur].visible) { say('This layer is hidden. Show it, or choose another, to paint.'); return; }
+    begin(e, p);
   });
-  stage.addEventListener('pointermove', e => {
-    if (e.pointerType === 'pen') { lastPen = performance.now(); if (active !== null && e.pointerId !== active) dropStroke(); } // the pen has arrived: what the hand began is taken back
+  // moves and endings are followed on the whole page, so a finger that leaves the sheet is never lost track of
+  addEventListener('pointermove', e => {
+    if (e.pointerType === 'pen') { lastPen = performance.now(); if (active !== null && active !== e.pointerId) dropStroke(); } // the pen is near: what the hand began is taken back
     if (fingers.has(e.pointerId)) {
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && fingers.size === 2) { const g = spread(); zoomAbout(pinch.zoom * g.d / pinch.d, pinch.x, pinch.y, g.x, g.y, pinch.zoom, pinch.panX, pinch.panY); return; }
@@ -351,8 +367,9 @@
   });
   const UNDO_STEPS = 30, UNDO_BYTES = 120e6; // how far back Undo goes: thirty strokes, or less when they were very large
   const lift = e => {
-    if (e.pointerType === 'pen') lastPen = performance.now();
-    if (fingers.delete(e.pointerId)) { if (fingers.size < 2) pinch = null; if (!fingers.size) afterPinch = false; }
+    if (e.pointerType === 'pen') { lastPen = performance.now(); if (penDown === e.pointerId) penDown = null; }
+    if (fingers.delete(e.pointerId)) { rebase(); if (!fingers.size) afterPinch = false; }
+    if (pickWith === e.pointerId) { pickWith = null; const p = pos(e); if (e.type === 'pointerup' && st.picking && inSheet(p)) pick(p.x | 0, p.y | 0); }
     if (e.pointerId !== active) return;
     active = null;
     if (undoNow && undoNow.size) {
@@ -363,7 +380,9 @@
     }
     undoNow = null;
   };
-  stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel', lift);
+  addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+  // if the page loses the pointers altogether (another app, a system gesture), nothing is left half-held
+  addEventListener('blur', () => { fingers.clear(); pinch = null; afterPinch = false; pickWith = null; penDown = null; if (active !== null) lift({ pointerId: active, pointerType: 'mouse', type: 'pointercancel' }); });
   // a mouse wheel, or two fingers on a trackpad, zooms about the pointer
   easel.addEventListener('wheel', e => { e.preventDefault(); zoomAbout(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY, e.clientX, e.clientY); }, { passive: false });
   $('#fit').addEventListener('click', () => { zoom = 1; panX = panY = 0; place(); });
@@ -392,7 +411,7 @@
   const hiddenPages = (() => { try { return (JSON.parse(localStorage.getItem('doodle.settings')) || {}).hideColor || []; } catch { return []; } })();
   const LESSONS = (window.DOODLE_LESSONS || []).filter(l => !hiddenPages.includes(l.id));
   function setPage(id) {
-    st.page = id; lctx.clearRect(0, 0, W, H); barrier.fill(0);
+    st.page = id; st.showLines = true; lctx.clearRect(0, 0, W, H); barrier.fill(0); // a newly chosen page always shows its outline: an unseen outline would still stop the paint
     const lesson = LESSONS.find(l => l.id === id);
     if (lesson) {
       lctx.save(); lctx.scale(W / 1000, W / 1000); lctx.lineCap = lctx.lineJoin = 'round'; lctx.strokeStyle = '#26232e'; lctx.lineWidth = 6;
@@ -481,7 +500,7 @@
         under.dcov[i] = c;
         const a = top.wamt[i] * op1;
         if (a > 0) { under.wcol[j] = top.wcol[j]; under.wcol[j + 1] = top.wcol[j + 1]; under.wcol[j + 2] = top.wcol[j + 2]; under.wamt[i] = a; under.wet[i] = top.wet[i]; }
-        under.hgt[i] = Math.min(3, under.hgt[i] * op0 + top.hgt[i] * op1);
+        under.hgt[i] = under.hgt[i] * op0 + top.hgt[i] * op1; // the full sum, so ridges and shadows stay exactly as they were
       }
       under.opacity = 1;
       forget(top); forget(under); layers.splice(cur, 1); cur--; bind(layers[cur]); return changedLook();
@@ -517,27 +536,83 @@
       const tx = db.transaction('art', 'readwrite'), rq = tx.objectStore('art').add(rec);
       let taken = false;
       rq.onerror = e => { if (rq.error && rq.error.name === 'ConstraintError') { taken = true; e.preventDefault(); e.stopPropagation(); } };
-      tx.oncomplete = () => { if (!taken) res(); else if (tries > 1) addArt(db, { ...rec, id: rec.id + 1 }, tries - 1).then(res, rej); else rej(new Error('no free number')); };
+      tx.oncomplete = () => { if (!taken) res(rec.id); else if (tries > 1) addArt(db, { ...rec, id: rec.id + 1 }, tries - 1).then(res, rej); else rej(new Error('no free number')); };
       tx.onerror = tx.onabort = () => rej(tx.error);
     });
   }
+  /* The painting itself, with its layers, is kept beside the flat picture so it can be opened again and worked on.
+     It lives in a store of its own ('doodle-paintings'), under the same number as the picture in My Pictures.
+     Each layer is packed small: eleven bytes a spot, then squeezed, so an ordinary painting takes well under a megabyte. */
+  const HMAX = 8, BYTES = 11;
+  function pack(l) {
+    const u = new Uint8Array(N * BYTES), q = v => SRGB[v <= 0 ? 0 : v >= 1 ? 2048 : (v * 2048) | 0], b = v => v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
+    for (let i = 0, j = 0, o = 0; i < N; i++, j += 3, o += BYTES) {
+      u[o] = q(l.dcol[j]); u[o + 1] = q(l.dcol[j + 1]); u[o + 2] = q(l.dcol[j + 2]); u[o + 3] = b(l.dcov[i]);
+      u[o + 4] = q(l.wcol[j]); u[o + 5] = q(l.wcol[j + 1]); u[o + 6] = q(l.wcol[j + 2]); u[o + 7] = b(l.wamt[i]); u[o + 8] = b(l.wet[i]);
+      const h = Math.max(0, Math.min(65535, Math.round(l.hgt[i] / HMAX * 65535))); u[o + 9] = h >> 8; u[o + 10] = h & 255;
+    }
+    return u;
+  }
+  const LIN = new Float32Array(256); for (let i = 0; i < 256; i++) LIN[i] = toLin(i);
+  function unpack(u, l) {
+    if (u.length !== N * BYTES) throw new Error('not a layer');
+    for (let i = 0, j = 0, o = 0; i < N; i++, j += 3, o += BYTES) {
+      l.dcol[j] = LIN[u[o]]; l.dcol[j + 1] = LIN[u[o + 1]]; l.dcol[j + 2] = LIN[u[o + 2]]; l.dcov[i] = u[o + 3] / 255;
+      l.wcol[j] = LIN[u[o + 4]]; l.wcol[j + 1] = LIN[u[o + 5]]; l.wcol[j + 2] = LIN[u[o + 6]]; l.wamt[i] = u[o + 7] / 255; l.wet[i] = u[o + 8] / 255;
+      l.hgt[i] = (u[o + 9] << 8 | u[o + 10]) / 65535 * HMAX;
+    }
+  }
+  const squeeze = async u => typeof CompressionStream === 'function' ? { gz: true, data: await new Response(new Blob([u]).stream().pipeThrough(new CompressionStream('gzip'))).blob() } : { gz: false, data: new Blob([u]) };
+  const unsqueeze = async r => new Uint8Array(await (r.gz ? new Response(r.data.stream().pipeThrough(new DecompressionStream('gzip'))) : new Response(r.data)).arrayBuffer());
+  const paintingsDb = () => new Promise((res, rej) => { const r = indexedDB.open('doodle-paintings', 1); r.onupgradeneeded = () => r.result.createObjectStore('layers', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  async function keepLayers(id, snap) {
+    const rec = { id, v: 1, page: snap.page, showLines: snap.showLines, cur: snap.cur, layers: [] };
+    for (const l of snap.layers) rec.layers.push({ name: l.name, visible: l.visible, opacity: l.opacity, ...await squeeze(l.packed) });
+    const db = await paintingsDb();
+    try { await new Promise((res, rej) => { const tx = db.transaction('layers', 'readwrite'); tx.objectStore('layers').put(rec); tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); }); } finally { db.close(); }
+  }
+  async function openPainting(id) {
+    const db = await paintingsDb(); let rec;
+    try { rec = await new Promise((res, rej) => { const q = db.transaction('layers').objectStore('layers').get(id); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); } finally { db.close(); }
+    if (!rec || rec.v !== 1 || !Array.isArray(rec.layers) || !rec.layers.length || rec.layers.length > MAX_LAYERS) return false;
+    const made = []; layerNo = 0;
+    for (const r of rec.layers) { const l = makeLayer(); unpack(await unsqueeze(r), l); l.name = String(r.name).slice(0, 20); l.visible = r.visible !== false; l.opacity = Math.max(0.1, Math.min(1, +r.opacity || 1)); made.push(l); }
+    layers.length = 0; layers.push(...made); cur = Math.max(0, Math.min(layers.length - 1, rec.cur | 0)); bind(layers[cur]);
+    $('#page').value = LESSONS.some(l => l.id === rec.page) ? rec.page : ''; setPage($('#page').value); st.showLines = rec.showLines !== false;
+    undo.length = 0; $('#undo').disabled = true; painted = true; rev++; savedRev = rev; showLayers(); touch(0, 0, W - 1, H - 1);
+    return true;
+  }
+
   let saving = false;
   $('#save').addEventListener('click', async () => {
-    if (saving) return; saving = true;
+    if (saving) return;
+    if (active !== null) return say('Finish the stroke first, then save.'); // a stroke still being made could yet be taken back
+    saving = true;
     const at = rev; // what is saved is the painting as it is now; strokes made while saving stay unsaved
     touch(0, 0, W - 1, H - 1); render();
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(view, 0, 0); if (st.showLines) x.drawImage(lines, 0, 0); // a hidden outline, like a hidden layer, is not in the picture
     const t = document.createElement('canvas'); t.width = 360; t.height = 270; t.getContext('2d').drawImage(c, 0, 0, 360, 270);
+    let snap = null; try { snap = { page: st.page, showLines: st.showLines, cur, layers: layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, packed: pack(l) })) }; } catch {} // every layer, hidden ones too, as they are at this moment
+    let stored = false;
     try {
       const blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!blob) throw 0;
       const db = await new Promise((res, rej) => { const r = indexedDB.open('doodle-studio', 1); r.onupgradeneeded = () => r.result.createObjectStore('art', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-      try { await addArt(db, { id: Date.now(), title: 'Painting', blob, thumb: t.toDataURL('image/jpeg', 0.8) }); } finally { db.close(); }
+      let id; try { id = await addArt(db, { id: Date.now(), title: 'Painting', blob, thumb: t.toDataURL('image/jpeg', 0.8) }); } finally { db.close(); }
+      stored = true;
+      if (!snap) throw 0;
+      await keepLayers(id, snap);
       savedRev = at; say('Saved in My Pictures');
-    } catch { say('This could not be saved yet. Your painting is still here.'); }
+    } catch {
+      // The painting counts as saved only when its layers are kept too. Otherwise it stays unsaved, and she is asked before it is wiped.
+      say(stored ? 'The picture is in My Pictures, but its layers could not be kept. Your painting is still here.' : 'This could not be saved yet. Your painting is still here.');
+    }
     saving = false;
   });
 
   setBrush('oil'); setColor(hexLin('#2a3fb0'), 'Ultramarine'); setPage(''); touch(0, 0, W - 1, H - 1);
+  // "Keep painting" in My Pictures leaves the picture's number here. It is read once and forgotten.
+  { let id = null; try { id = sessionStorage.getItem('doodle.paint.open'); sessionStorage.removeItem('doodle.paint.open'); } catch {}
+    if (id && /^\d{1,16}$/.test(id)) openPainting(+id).then(ok => { if (!ok) say('That painting could not be opened with its layers.'); }, () => say('That painting could not be opened with its layers.')); }
   // for the tests: paint without a hand
-  window.ATELIER = { st, unsaved, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, view: () => ({ zoom, panX, panY }), undoDepth: () => undo.length, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
+  window.ATELIER = { st, unsaved, openPainting, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, view: () => ({ zoom, panX, panY }), undoDepth: () => undo.length, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
 })();

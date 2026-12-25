@@ -144,7 +144,7 @@ Known limits of the prototype: one paint layer, no zoom, twelve undo steps, the 
 | # | Milestone | What the painter notices | Status |
 |---|---|---|---|
 | A0 | Prototype paint engine | Everything listed above | Merged |
-| A1 | Layers | Up to four sheets of paint: add, hide, reorder, fade, merge, delete. The brush works on one and never disturbs the others; each has its own wet and dry paint. The outline is its own layer and can be hidden. Not yet: a painting reopening with its layers (it still saves as one flat picture) | In review |
+| A1 | Layers | Up to four sheets of paint: add, hide, reorder, fade, merge, delete. The brush works on one and never disturbs the others; each has its own wet and dry paint. The outline is its own layer and can be hidden. A saved painting keeps its layers, hidden ones too, and "Keep painting" in My Pictures opens it again as it was. Pictures saved before this open as before | In review |
 | A2 | Comfort | Two fingers zoom and move the sheet and never paint; Fit brings it back. The pen's pressure sets how much paint. A hand resting on the glass while the pen is in use is ignored. Undo keeps thirty strokes. Not yet: pen tilt, and speed on the real tablet (moving the paint to the graphics chip if needed), which needs a trial on the tablet first | In review |
 | A3 | Color | A mixing tray beside the canvas, a color wheel, recent and saved palettes, thin glazes of see-through color | Not started |
 | A4 | More brushes | Flat, fan, fine round, sponge, spray, marker, pencil and charcoal, each with a few settings. Watercolor that runs and blooms on wet paper | Not started |
