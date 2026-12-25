@@ -59,6 +59,12 @@ const G=process.argv[2];
  await open();await btn('Put it in');await p.click('[data-go=free]');await stroke(500);h=await sum();await p.waitForTimeout(3200);await p.close();
  await open();ok('new drawing survives a slow filing of the old one',await asked());await btn('Keep going');await p.waitForTimeout(400);ok('and it is the new drawing',h===await sum());
  await p.click('#leave');await btn('No thanks');await p.waitForTimeout(300);ok('old one was filed',await count()===2);
+ await p.close();
+ // storage refuses the picture: she must not be offered a fresh sheet that would replace it
+ await cx.addInitScript(()=>{const o=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...a){if(this.name==='art')throw new Error('full');return o.apply(this,a)}});
+ await open();await fly('try');await stroke(200);for(let i=0;i<3;i++)await p.click('#nextStep');await btn('Skip');for(let i=0;i<3;i++)await p.click('#nextStep');await p.waitForTimeout(200);ok('blocked: at the end',(await T()).startsWith('Can you make it look like night'),await T());h=await sum();
+ await p.click('#save');await p.waitForTimeout(3500);ok('blocked: no offer of a new sheet',!await asked());ok('blocked: picture still on the paper',h===await sum());await p.close();
+ await open();ok('blocked: picture offered back after closing',await asked());await btn('Keep going');await p.waitForTimeout(400);ok('blocked: same picture',h===await sum());await p.click('#leave');await btn('No thanks');await p.waitForTimeout(300);
  } if(G==='blank'){ await open();
  await p.click('[data-go=free]');await stroke();await p.waitForTimeout(1000);await p.click('#undo');await p.waitForTimeout(1200);await p.close();await open();ok('blank page not offered',!await asked());
  }
