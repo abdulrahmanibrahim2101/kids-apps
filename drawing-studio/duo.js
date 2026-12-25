@@ -59,6 +59,7 @@
     const me = role === 'host' ? 'h' : 'g', them = me === 'h' ? 'g' : 'h', host = me === 'h';
     const strokes = new Map();                   // id -> { id, c, w, pts, k (points when ended), done, n, mine }
     const order = [];                            // order[n] = id, for numbered strokes; may have holes on the guest
+    const placeOf = new Map();                   // id -> n, kept even while the stroke itself has not arrived
     const starts = [];                           // when the other side began its recent strokes
     const asked = new Map();                     // what was asked for again, and when
     let painted = 0;                             // strokes order[0..painted-1] are in the picture
@@ -89,7 +90,7 @@
     }
     function number(s) { // host: give a finished stroke its place in the picture
       if (!host || s.n !== undefined || !complete(s) || nextN >= LIMITS.strokes) return;
-      s.n = nextN++; order[s.n] = s.id;
+      s.n = nextN++; order[s.n] = s.id; placeOf.set(s.id, s.n);
       out({ t: 'c', id: s.id, n: s.n });
     }
     function resend(s) { // send one of my strokes again, whole
@@ -154,7 +155,7 @@
           starts.push(t);
         }
         const s = { id: m.id, c: m.c, w: m.w, pts: [m.x, m.y] };
-        if (had && had.n !== undefined) s.n = had.n; // started again: it keeps its place
+        if (placeOf.has(m.id)) s.n = placeOf.get(m.id); // its number may have arrived first, or it is being sent again
         if (had && had.k) { s.k = had.k; s.done = true; }
         strokes.set(m.id, s);
         return true;
@@ -189,7 +190,7 @@
         const s = strokes.get(m.id);
         if (s && s.n !== undefined) return refuse();          // one stroke, one place
         if (m.id[0] === me && !s) return refuse();            // a stroke of mine that I never drew
-        order[m.n] = m.id;
+        order[m.n] = m.id; placeOf.set(m.id, m.n);
         if (s) s.n = m.n; else ask('n' + m.id, { t: 'n', id: m.id });
         return true;
       }

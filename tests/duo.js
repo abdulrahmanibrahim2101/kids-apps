@@ -57,6 +57,10 @@ if(G==='rules'){
  for(const k in bad)ok('refused: '+k,bad[k]===false,String(bad[k]));
  await w(300);const after=await look();ok('nothing of that was drawn',before.h.picture===after.h.picture&&before.g.picture===after.g.picture&&after.h.order==='h0'&&after.g.order==='h0');ok('and each refusal was counted',after.g.stats.refused+after.h.stats.refused===Object.keys(bad).length,JSON.stringify([after.h.stats,after.g.stats]));
  ok('my own crayon follows the same rules',await ev(()=>{const g=sides.guest.s;return g.begin('red',14,5,5)===false&&g.begin('#3a86ff',500,5,5)===false&&g.begin('#3a86ff',14,-5,5)===false}));
+ // a stroke's number arriving before the stroke itself must not leave it half in, half out
+ const early=await ev(()=>{start();net.down=true;const g=sides.guest.s,J=JSON.stringify;for(let i=0;i<40;i++){const id='h'+i,y=20+i*20;g.receive(J({t:'c',id,n:i}));g.receive(J({t:'b',id,c:'#e63946',w:14,x:100,y}));g.receive(J({t:'p',id,i:1,d:[600,y]}));g.receive(J({t:'e',id,k:2}))}
+  const more=g.receive(J({t:'b',id:'h40',c:'#e63946',w:14,x:100,y:850}));const st=g.stats;net.down=false;return{painted:st.painted,known:st.known,more,order:g.numbered.length,preview:at('guest',300,20,'paintPreviews'),picture:at('guest',300,20)}});
+ ok('number first, stroke after: all 40 are in the picture once',early.painted===40&&early.order===40&&early.picture==='230,57,70,255'&&early.preview==='0,0,0,0',JSON.stringify(early));ok('and the next stroke is still accepted',early.more===true);await fresh();
  // too much, too fast: the app must not freeze or grow without end
  const flood=await ev(()=>{const h=sides.host.s,J=JSON.stringify;let acc=0;const t=performance.now();for(let i=0;i<3000;i++){if(h.receive(J({t:'b',id:'g'+(100+i),c:'#3a86ff',w:14,x:5,y:5})))acc++;h.receive(J({t:'e',id:'g'+(100+i),k:1}))}return{acc,ms:performance.now()-t,known:h.stats.known}});
  ok('3000 strokes at once: only a few accepted, quickly',flood.acc<=60&&flood.ms<1500,JSON.stringify(flood));
