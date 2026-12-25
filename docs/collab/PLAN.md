@@ -4,7 +4,7 @@ Approved by the owner on 2026-12-24. The full brief, with the build notes and "D
 
 | # | Milestone | What the child notices | Status |
 |---|---|---|---|
-| 1 | "Let me try" on Butterfly | She draws a wing herself and invents a butterfly nobody else has | In review |
+| 1 | "Let me try" on Butterfly | She draws a wing herself and invents a butterfly nobody else has | Merged. Waiting for the owner to watch it used on the tablet |
 | 2 | Trustworthy Save, one unfinished picture | She can stop halfway and come back | In review. Pull request #1 added the unfinished picture; this adds honest saving |
 | 3 | Bucket and saved picture agree | Ears, rainbow bands and stripes take their own colors, and the saved picture matches the screen | Not started |
 | 4 | Two cat poses | A familiar cat can look sleepy or ready to spring | Not started |
