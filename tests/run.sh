@@ -8,7 +8,7 @@ BASE=${BASE:-origin/main}; export OUT=${OUT:-$(mktemp -d)}; export OLD=$OUT/old;
 git -C .. archive "$BASE" drawing-studio | tar x -C "$OLD" --strip-components=1 || exit 1
 go(){ timeout 110 node "$@" > "$OUT/$(basename $1 .js)-$2-$3.txt" 2>&1; }
 if [ "$1" = autosave ]; then
-  P=; i=8841; for g in free learn color route honest blank; do go autosave.js $g $i & P="$P $!"; i=$((i+1)); done; wait $P
+  P=; i=8841; for g in free learn color route honest keep blank; do go autosave.js $g $i & P="$P $!"; i=$((i+1)); done; wait $P
 elif [ "$1" = duo ]; then
   P=; for g in order rough rules; do go duo.js $g x & P="$P $!"; done; wait $P
 elif [ "$1" = service ]; then

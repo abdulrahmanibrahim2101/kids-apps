@@ -38,13 +38,20 @@ const gallery = (() => {
     const d = await db();
     return new Promise((res, rej) => {
       const t = d.transaction('art', mode), req = fn(t.objectStore('art'));
-      t.oncomplete = () => res(req.result); t.onerror = t.onabort = () => rej(t.error);
+      t.oncomplete = () => res(req.result); t.onerror = t.onabort = () => rej(t.error || req.error); // the reason, when the tablet gives one
     });
   };
   const byNew = a => a.sort((x, y) => y.id - x.id);
   return {
     // true only once the tablet has really stored it. A picture that isn't stored is never shown as saved.
-    async add(it) { try { await run('readwrite', s => s.put(it)); return true; } catch { return false; } },
+    // A picture is only ever added, never written over another one: if its number is already taken, the next is tried.
+    async add(it) {
+      for (let tries = 0; tries < 50; tries++) {
+        try { await run('readwrite', s => s.add(it)); return true; }
+        catch (e) { if (!e || e.name !== 'ConstraintError') return false; it = { ...it, id: it.id + 1 }; }
+      }
+      return false;
+    },
     async all() { let a = []; try { a = await run('readonly', s => s.getAll()); } catch {} return byNew(a); },
     async del(id) { try { await run('readwrite', s => s.delete(id)); } catch {} },
     async clear() { try { await run('readwrite', s => s.clear()); } catch {} },
