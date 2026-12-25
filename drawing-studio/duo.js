@@ -188,7 +188,7 @@
         if (host || typeof m.id !== 'string' || !/^[hg]\d{1,7}$/.test(m.id) || !isInt(m.n, 0, LIMITS.strokes - 1)) return refuse();
         if (order[m.n] !== undefined) { if (order[m.n] !== m.id) return refuse(); stats.doubles++; return true; }
         const s = strokes.get(m.id);
-        if (s && s.n !== undefined) return refuse();          // one stroke, one place
+        if (placeOf.has(m.id)) return refuse();               // one stroke, one place, even if the stroke is not here yet
         if (m.id[0] === me && !s) return refuse();            // a stroke of mine that I never drew
         order[m.n] = m.id; placeOf.set(m.id, m.n);
         if (s) s.n = m.n; else ask('n' + m.id, { t: 'n', id: m.id });
