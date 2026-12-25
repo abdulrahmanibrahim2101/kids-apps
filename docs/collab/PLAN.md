@@ -87,7 +87,7 @@ The first version is deliberately small: one blank sheet and one crayon each.
 
 | # | Milestone | What it is | Status |
 |---|---|---|---|
-| D1 | Two sheets, one order | A local prototype inside the tests: two canvases exchanging Free Draw crayon strokes, with the host's numbering. Tests for crossed strokes, order and duplicates. Solo drawing, saving and Undo stay exactly as they are. No network | Not started |
+| D1 | Two sheets, one order | A local prototype inside the tests: two canvases exchanging Free Draw crayon strokes, with the host's numbering. Tests for crossed strokes, order and duplicates. Solo drawing, saving and Undo stay exactly as they are. No network | In review |
 | D2a | Pairing service | The service in `duo-service/` with a managed Redis store from the Vercel Marketplace: single atomic claim of an invitation, expiry, quotas, cleanup and a check of what is logged. It handles no drawing data. Created on the owner's Vercel account only when the owner says so | Not started |
 | D2b | Connection-only trial | Adults only: pair, compare check words, approve, see "connected", cancel and time out, on the two real networks. No drawing. This comes before D1 is taken any further, because two windows on one computer do not show that the two homes can connect | Not started |
 | D3a | Draw together | Two blank sheets, a crayon each at the same time, the connection marker, Stop, losing the link, and saving a local copy. Still hidden from the child | Not started |

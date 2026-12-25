@@ -7,10 +7,11 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. The fir
 - Plain HTML, CSS and JavaScript. No build step, no framework. The app itself needs no server. The one exception is the Duo pairing service in `duo-service/` (see the plan), which only introduces two tablets to each other.
 - `drawing-studio/lessons.js`: all lesson content, as SVG paths on a 1000 x 750 sheet. Each lesson is also a coloring page.
 - `drawing-studio/app.js`: screens, drawing, paint bucket, guided steps, gallery, grown-ups area.
+- `drawing-studio/duo.js`: the Duo core: what a drawing message is, which are accepted, and how two sheets reach the same picture. No network code. The app does not load it yet.
 - `drawing-studio/sw.js`: offline support. It serves saved copies first, and only fetches new ones when `VERSION` changes.
 - Pictures are kept in IndexedDB (`doodle-studio`, store `art`), settings in localStorage (`doodle.settings`). The unfinished picture is kept apart from them, in IndexedDB `doodle-draft`. All of it exists only on the tablet.
 - Run it: `python3 -m http.server 8000`, then open `http://localhost:8000/drawing-studio/`
-- Test it: `tests/run.sh butterfly`, `tests/run.sh autosave` and `tests/run.sh leaks` drive the app in a browser at 1280 x 800 and 800 x 1280 (needs Node and Playwright). Add checks there for new work, and still look at the screens yourself. `tests/` is not part of the app or its offline files.
+- Test it: `tests/run.sh butterfly`, `tests/run.sh autosave` and `tests/run.sh leaks` drive the app in a browser at 1280 x 800 and 800 x 1280 (needs Node and Playwright). `tests/run.sh duo` checks the Duo core on a two-sheet test bench with no network. Add checks there for new work, and still look at the screens yourself. `tests/` is not part of the app or its offline files.
 - It goes live when: anything reaches `main`. GitHub Pages publishes it within minutes, straight to the child's tablet.
 
 ## Who does what
