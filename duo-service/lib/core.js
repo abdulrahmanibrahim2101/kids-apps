@@ -45,6 +45,10 @@ const LIMITS = {
 const KEY = /^sha-256 ([0-9A-F]{2}:){31}[0-9A-F]{2}$/;   // a WebRTC certificate fingerprint
 const HEX64 = /^[0-9a-f]{64}$/, HEX32 = /^[0-9a-f]{32}$/, CODE = /^\d{6}$/;
 const PARTS = ['commit', 'htok', 'claim', 'keyj', 'reveal', 'okh', 'okj', 'sdph', 'sdpj', 'goth', 'gotj'];
+// A connection description is plain text lines starting with "v=0". Anything else is not one.
+const SDP = /^v=0\r?\n[\x20-\x7e\r\n]*$/;
+// every field must be text of exactly the expected shape: a list or an object that merely prints like it is refused
+const is = (v, re) => typeof v === 'string' && re.test(v);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const NO = { status: 404, body: { error: 'no' } };          // the one answer for anything that can't be used
 const BUSY = { status: 429, body: { error: 'slow' } };
@@ -90,7 +94,7 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
   }
   const rl = (name, id) => `duo:rl:${name}:${id}`;
   async function who(token) { // -> { id, role } or null
-    if (typeof token !== 'string' || !HEX32.test(token)) return null;
+    if (!is(token, HEX32)) return null;
     const v = await store.cmd('GET', 'duo:tok:' + token);
     if (!v) return null;
     const [id, role] = v.split('|');
@@ -99,7 +103,7 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
 
   const actions = {
     async invite(m, src) {
-      if (!HEX64.test(m.commit || '')) return NO;
+      if (!is(m.commit, HEX64)) return NO;
       if (!await allow(rl('create', src), LIMITS.createPerSource) || !await allow(rl('create', 'all'), LIMITS.createOverall)) return BUSY;
       const token = random(16).toString('hex'), id = random(12).toString('hex');
       for (let tries = 0; tries < 8; tries++) {
@@ -121,7 +125,7 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
     async claim(m, src) {
       // counted before anything is looked up, so guessing costs the same whether a code exists or not
       if (!await allow(rl('guess', src), LIMITS.guessPerSource) || !await allow(rl('guess', 'all'), LIMITS.guessOverall)) return BUSY;
-      if (!CODE.test(m.code || '') || !KEY.test(m.key || '')) return NO;
+      if (!is(m.code, CODE) || !is(m.key, KEY)) return NO;
       const id = await store.cmd('GET', codeKey(m.code));
       const commit = id && await get(id, 'commit');
       if (!commit) return NO;
@@ -152,7 +156,7 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       return ok({ token, commit, talk: TALK });
     },
     async reveal(m, src, me) {
-      if (!me || me.role !== 'h' || !KEY.test(m.key || '') || !HEX32.test(m.nonce || '')) return NO;
+      if (!me || me.role !== 'h' || !is(m.key, KEY) || !is(m.nonce, HEX32)) return NO;
       const commit = await get(me.id, 'commit');
       if (!commit || !await get(me.id, 'claim') || sha(m.key + '|' + m.nonce) !== commit) return NO;
       if (!await put(me.id, 'reveal', m.key + '|' + m.nonce, { nx: true })) return NO;
@@ -167,7 +171,7 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       return ok();
     },
     async offer(m, src, me) {
-      if (!me || typeof m.sdp !== 'string' || !m.sdp || m.sdp.length > LIMITS.sdp) return NO;
+      if (!me || typeof m.sdp !== 'string' || m.sdp.length > LIMITS.sdp || !SDP.test(m.sdp)) return NO;
       const { id, role } = me;
       // connection details are taken in only once both adults have approved this exact pair
       if (!await bothApproved(id)) return NO;

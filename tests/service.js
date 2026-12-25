@@ -37,20 +37,20 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
   ok('the true reveal is accepted',(await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce})).status===200);
   ok('and only once',(await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce})).status===404);
   p=await x.call({do:'poll',token:j.token});ok('joiner can check the key against the commitment',p.body.state==='check'&&sha(p.body.key+'|'+p.body.nonce)===c.body.commit&&p.body.mine===false&&p.body.theirs===false);
-  ok('no connection details before approval',(await x.call({do:'offer',token:h.token,sdp:'v=0 host'})).status===404);
-  await x.call({do:'approve',token:h.token});p=await x.call({do:'poll',token:j.token});ok('one approval is not enough',p.body.state==='check'&&p.body.theirs===true&&p.body.mine===false&&(await x.call({do:'offer',token:j.token,sdp:'v=0 j'})).status===404);
+  ok('no connection details before approval',(await x.call({do:'offer',token:h.token,sdp:'v=0\nhost'})).status===404);
+  await x.call({do:'approve',token:h.token});p=await x.call({do:'poll',token:j.token});ok('one approval is not enough',p.body.state==='check'&&p.body.theirs===true&&p.body.mine===false&&(await x.call({do:'offer',token:j.token,sdp:'v=0\nj'})).status===404);
   await x.call({do:'approve',token:j.token});ok('both approved',(await x.call({do:'poll',token:h.token})).body.state==='approved');
-  ok('offers are accepted now',(await x.call({do:'offer',token:h.token,sdp:'v=0 host'})).status===200&&(await x.call({do:'offer',token:j.token,sdp:'v=0 joiner'})).status===200);
-  ok('an offer cannot be replaced',(await x.call({do:'offer',token:h.token,sdp:'v=0 other'})).status===404);
+  ok('offers are accepted now',(await x.call({do:'offer',token:h.token,sdp:'v=0\nhost'})).status===200&&(await x.call({do:'offer',token:j.token,sdp:'v=0\njoiner'})).status===200);
+  ok('an offer cannot be replaced',(await x.call({do:'offer',token:h.token,sdp:'v=0\nother'})).status===404);
   ok('nothing to confirm before the other description exists',(await mk().call({do:'done',token:'0'.repeat(32)})).status===404);
-  p=await x.call({do:'poll',token:j.token});ok('joiner collects the host description',p.body.state==='ready'&&p.body.sdp==='v=0 host');
-  p=await x.call({do:'poll',token:j.token});ok('if that answer was lost, it can be fetched again',p.body.state==='ready'&&p.body.sdp==='v=0 host');
-  p=await x.call({do:'poll',token:h.token});ok('host collects the joiner description',p.body.state==='ready'&&p.body.sdp==='v=0 joiner');
-  ok('joiner says done',(await x.call({do:'done',token:j.token})).status===200);ok('records stay until both have said done',x.store.keys('duo:inv:').length>0&&(await x.call({do:'poll',token:h.token})).body.sdp==='v=0 joiner');
+  p=await x.call({do:'poll',token:j.token});ok('joiner collects the host description',p.body.state==='ready'&&p.body.sdp==='v=0\nhost');
+  p=await x.call({do:'poll',token:j.token});ok('if that answer was lost, it can be fetched again',p.body.state==='ready'&&p.body.sdp==='v=0\nhost');
+  p=await x.call({do:'poll',token:h.token});ok('host collects the joiner description',p.body.state==='ready'&&p.body.sdp==='v=0\njoiner');
+  ok('joiner says done',(await x.call({do:'done',token:j.token})).status===200);ok('records stay until both have said done',x.store.keys('duo:inv:').length>0&&(await x.call({do:'poll',token:h.token})).body.sdp==='v=0\njoiner');
   ok('host says done',(await x.call({do:'done',token:h.token})).status===200);
   ok('after pairing, the service holds nothing about it',x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0&&x.store.keys('duo:rl:poll:').length===0,x.store.dump());
   ok('and no token is left anywhere in the store',!x.store.dump().includes(h.token)&&!x.store.dump().includes(j.token));
-  ok('old tokens are useless',(await x.call({do:'poll',token:h.token})).status===404&&(await x.call({do:'poll',token:j.token})).status===404&&(await x.call({do:'offer',token:h.token,sdp:'x'})).status===404);
+  ok('old tokens are useless',(await x.call({do:'poll',token:h.token})).status===404&&(await x.call({do:'poll',token:j.token})).status===404&&(await x.call({do:'offer',token:h.token,sdp:'v=0\nx'})).status===404);
   ok('the code is free again and unusable',(await x.call({do:'claim',code:h.code,key:fp()})).status===404);
  }
  { // codes that cannot be used all look the same
@@ -79,9 +79,9 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
    if(!clean(x))worst+=`claim/cancel at step ${at}: ${x.store.dump()} `;else if(r.status===200&&(await x.call({do:'poll',token:r.body.token})).status!==404)worst+=`claim ok but alive at ${at} `}
   ok('host cancels at every possible moment of a claim: nothing survives',worst===''&&steps>5,worst||steps);
   worst='';for(const act of['reveal','approve','offer','done']){for(let at=0;at<25;at++){const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});
-    if(act!=='reveal')await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});if(act==='offer'||act==='done'){await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token})}if(act==='done')await x.call({do:'offer',token:c.body.token,sdp:'v=0 j'});
+    if(act!=='reveal')await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});if(act==='offer'||act==='done'){await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token})}if(act==='done')await x.call({do:'offer',token:c.body.token,sdp:'v=0\nj'});
     let n=0,fired=false;x.store.hook=async()=>{if(n++===at&&!fired){fired=true;await x.call({do:'cancel',token:c.body.token},'1.1.1.1')}};
-    await x.call(act==='reveal'?{do:'reveal',token:h.token,key:h.key,nonce:h.nonce}:act==='offer'?{do:'offer',token:h.token,sdp:'v=0 h'}:{do:act,token:h.token},'2.2.2.2');x.store.hook=null;if(!fired)break;if(!clean(x))worst+=`${act} at step ${at}: ${x.store.dump()} `}}
+    await x.call(act==='reveal'?{do:'reveal',token:h.token,key:h.key,nonce:h.nonce}:act==='offer'?{do:'offer',token:h.token,sdp:'v=0\nh'}:{do:act,token:h.token},'2.2.2.2');x.store.hook=null;if(!fired)break;if(!clean(x))worst+=`${act} at step ${at}: ${x.store.dump()} `}}
   ok('joiner cancels at every possible moment of reveal, approve, offer and done: nothing survives',worst==='',worst);
  }
  { const clean=x=>x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0;
@@ -112,13 +112,13 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
  { // the reservation must never run out while the pairing is still usable
   let worst='';for(let at=0;at<14;at++){const x=mk(),h=await invited(x);let n=0,fired=false;x.store.hook=async()=>{if(n++===at){fired=true;x.store.advance(3)}};
    const c=await x.call({do:'claim',code:h.code,key:fp()},'2.2.2.2');x.store.hook=null;if(!fired)break;if(c.status!==200)continue;
-   await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token});await x.call({do:'offer',token:h.token,sdp:'v=0 host'});
+   await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token});await x.call({do:'offer',token:h.token,sdp:'v=0\nhost'});
    for(let t=0;t<TALK+8;t++){x.store.advance(1);const r=await x.call({do:'claim',code:h.code,key:fp()},'9.9.'+at+'.'+(t%250));if(r.status===200){worst+=`second claim won ${t+1}s later (pause at step ${at}) `;break}}}
   ok('a slow claim never lets a second device take over an approved pairing',worst==='',worst);
   // approvals count only for the pair they were given to
-  const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token});await x.call({do:'offer',token:h.token,sdp:'v=0 host'});
+  const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token});await x.call({do:'offer',token:h.token,sdp:'v=0\nhost'});
   const claimKey=x.store.keys('duo:inv:').find(k=>k.endsWith(':claim'));x.store.m.get(claimKey).v='f'.repeat(32);x.store.m.set('duo:tok:'+'f'.repeat(32),{v:claimKey.split(':')[2]+'|j',exp:Infinity});
-  const p=await x.call({do:'poll',token:'f'.repeat(32)});ok('were the joiner ever replaced, the old approvals would not count for the new one',p.status===200&&p.body.state==='check'&&!p.body.sdp&&p.body.mine===false&&p.body.theirs===false&&(await x.call({do:'offer',token:'f'.repeat(32),sdp:'v=0 x'})).status===404,JSON.stringify(p.body));
+  const p=await x.call({do:'poll',token:'f'.repeat(32)});ok('were the joiner ever replaced, the old approvals would not count for the new one',p.status===200&&p.body.state==='check'&&!p.body.sdp&&p.body.mine===false&&p.body.theirs===false&&(await x.call({do:'offer',token:'f'.repeat(32),sdp:'v=0\nx'})).status===404,JSON.stringify(p.body));
  }
  { // a cancel and a store failure in the same claim
   let worst='',pairs=0;for(let a=0;a<14;a++)for(let b2=a+1;b2<16;b2++){const x=mk(),h=await invited(x);let n=0,did=0;x.store.hook=async()=>{const i=n++;if(i===a){did++;await x.call({do:'cancel',token:h.token},'1.1.1.1')}else if(i===b2){did++;throw new Error('down once')}};
@@ -154,7 +154,9 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
   const x=mk(),h=await invited(x);const tries={'not JSON':'hello','a list':'[]','no action':'{}','unknown action':JSON.stringify({do:'draw'}),'a built-in name':JSON.stringify({do:'constructor'}),'another built-in name':JSON.stringify({do:'__proto__'}),'too long':JSON.stringify({do:'invite',commit:h.commit,pad:'x'.repeat(13000)}),'bad commitment':JSON.stringify({do:'invite',commit:'zz'}),'bad key':JSON.stringify({do:'claim',code:h.code,key:'abc'}),'bad token':JSON.stringify({do:'poll',token:'../../x'}),'unknown token':JSON.stringify({do:'poll',token:'0'.repeat(32)})};
   for(const k in tries){const r=await x.core.handle(tries[k],'5.5.5.5');ok('refused: '+k,r.status===404&&r.body.error==='no',JSON.stringify(r))}
   const c=await x.call({do:'claim',code:h.code,key:fp()});await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token});
-  ok('refused: an oversized connection description',(await x.call({do:'offer',token:h.token,sdp:'v'.repeat(LIMITS.sdp+1)})).status===404);
+  for(const [name,sdp] of Object.entries({'free text':'hello, how are you?','a picture':'data:image/png;base64,AAAA','text with other characters':'v=0\n\u0001\u00e9','a list':['v=0\n'],'nothing':''}))ok('refused as a connection description: '+name,(await x.call({do:'offer',token:h.token,sdp})).status===404);
+  { const y=mk(),hx=sha('k');const r=[await y.call({do:'invite',commit:[hx]}),await y.call({do:'invite',commit:{toString(){return hx}}}),await y.call({do:'claim',code:['123456'],key:fp()}),await y.call({do:'claim',code:123456,key:fp()}),await y.call({do:'poll',token:['0'.repeat(32)]})];ok('refused: lists and numbers where text is expected',r.every(v=>v.status===404),r.map(v=>v.status).join());ok('and none of them stored anything',y.store.keys('duo:inv:').length===0&&y.store.keys('duo:code:').length===0) }
+  ok('refused: an oversized connection description',(await x.call({do:'offer',token:h.token,sdp:'v=0\n'+'a'.repeat(LIMITS.sdp)})).status===404);
   const y=mk();await y.call({do:'invite',commit:sha('a'),drawing:'PICTURE-DATA',note:'hello there',photo:'data:image/png;base64,AAAA'});ok('extra fields such as a drawing, text or a photo are never stored',!/PICTURE-DATA|hello there|base64/.test(y.store.dump()));
  }
  { // the store or the limiter failing
