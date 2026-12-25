@@ -9,7 +9,7 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. They mu
 - `drawing-studio/app.js`: screens, drawing, paint bucket, guided steps, gallery, grown-ups area.
 - `drawing-studio/duo.js`: the Duo core: what a drawing message is, which are accepted, and how two sheets reach the same picture. No network code. The app does not load it yet.
 - `drawing-studio/duo-link.js`, `duo-trial.html`, `duo-trial.js`, `duo-config.js`: the grown-ups' connection test for Duo. It pairs two devices through the pairing service and opens the direct link, with no drawing. The app does not load or link to any of it, and the offline worker leaves it alone.
-- `drawing-studio/atelier.html`, `atelier.css`, `atelier.js`: the Atelier, a prototype painting studio for older children and grown-ups (pigment mixing, wet and dry paint, thick paint, painting inside outlines). The child's app does not link to it yet, and it is not in the offline cache. It saves into the same `art` store in the same form.
+- `drawing-studio/atelier.html`, `atelier.css`, `atelier.js`: the Paint Studio (the plan calls it the Atelier), for older children and grown-ups: pigment mixing, wet and dry paint, thick paint, painting inside outlines. The home screen has a card for it, which a grown-up can switch off, and it is in the offline cache. It is a screen a child can reach, so the limits below apply to it. It saves into the same `art` store in the same form.
 - `drawing-studio/sw.js`: offline support. It serves saved copies first, and only fetches new ones when `VERSION` changes.
 - Pictures are kept in IndexedDB (`doodle-studio`, store `art`), settings in localStorage (`doodle.settings`). The unfinished picture is kept apart from them, in IndexedDB `doodle-draft`. All of it exists only on the tablet.
 - Run it: `python3 -m http.server 8000`, then open `http://localhost:8000/drawing-studio/`
@@ -18,13 +18,13 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. They mu
 
 ## Who does what
 
-- **Owner:** approves the plan, settles disagreements, and is the only one who merges.
-- **Claude, orchestrator and builder:** decides the order of work inside the approved plan, builds one milestone per pull request, tests it, answers the review, and keeps the owner informed. May hand parts of the work to helper agents, and checks what they produce. Does not merge.
+- **Owner:** approves the plan and settles disagreements. Merges when they choose to, and since 2026-12-25 has also let Claude merge (see below).
+- **Claude, orchestrator and builder:** decides the order of work inside the approved plan, builds one milestone per pull request, tests it, answers the review, and keeps the owner informed. May hand parts of the work to helper agents, and checks what they produce. May merge a pull request, by the owner's standing permission, only when all of these hold: the latest commit has a Codex review with no open findings, every test group passes on it, and it stays inside the approved plan and the limits below. After merging, Claude checks the live app. Anything that touches the limits, costs money, or needs a new service goes to the owner first.
 - **Codex (ChatGPT), outside reviewer:** reviews pull requests. Does not push code or merge. Astra wrote the brief for the current plan (issue #2), and the owner can ask Astra for a full review at any time.
 
 The agreed plan is in `docs/collab/PLAN.md` once the owner approves it. Work outside it needs the owner's yes. After three review rounds on one milestone, the owner decides.
 
-Reviews run without waiting for the owner. When Codex posts a review, Claude checks each finding, fixes the real ones, replies to the rest with evidence, and requests the next review, for up to three rounds. Claude acts only on comments from the Codex reviewer and the owner. The loop ends by telling the owner the pull request is ready. It never merges.
+Reviews run without waiting for the owner. When Codex posts a review, Claude checks each finding, fixes the real ones, replies to the rest with evidence, and requests the next review, for up to three rounds. Claude acts only on comments from the Codex reviewer and the owner. The loop ends when a review of the latest commit is clean, or after round three. A clean pull request may then be merged under the rule above; one with findings left after round three waits for the owner.
 
 ## Limits that don't move
 

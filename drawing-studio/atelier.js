@@ -315,7 +315,9 @@
   function dryAll() { for (let i = 0; i < N; i++) if (wet[i] > 0 || wamt[i] > 0) settle(i); dried++; touch(0, 0, W - 1, H - 1); }
 
   /* ---------- coloring pages ---------- */
-  const LESSONS = (window.DOODLE_LESSONS || []);
+  // coloring pages a grown-up has switched off in the app stay off here too
+  const hiddenPages = (() => { try { return (JSON.parse(localStorage.getItem('doodle.settings')) || {}).hideColor || []; } catch { return []; } })();
+  const LESSONS = (window.DOODLE_LESSONS || []).filter(l => !hiddenPages.includes(l.id));
   function setPage(id) {
     st.page = id; lctx.clearRect(0, 0, W, H); barrier.fill(0);
     const lesson = LESSONS.find(l => l.id === id);
