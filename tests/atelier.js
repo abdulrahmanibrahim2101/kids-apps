@@ -1,0 +1,65 @@
+// The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
+// Usage: node atelier.js <paint|page>
+const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
+const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
+let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
+const srv=http.createServer((q,r)=>{let f=path.join(NEW,q.url.split('?')[0]);if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end()}r.writeHead(200,{'cache-control':'no-store','content-type':{'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'}[path.extname(f)]||'application/json'});r.end(d)})});
+(async()=>{await new Promise(r=>srv.listen(0,r));const U=`http://localhost:${srv.address().port}/`;
+const b=await chromium.launch();const cx=await b.newContext({viewport:{width:1280,height:800},serviceWorkers:'block'});const errs=[],reqs=[];
+const p=await cx.newPage();p.setDefaultTimeout(8000);p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&errs.push(m.text()));p.on('request',q=>reqs.push(q.url()));
+await p.goto(U+'atelier.html');await p.waitForTimeout(300);
+const A=(f,a)=>p.evaluate(f,a),brush=id=>A(id=>ATELIER.setBrush(id),id),color=h=>A(h=>ATELIER.setColor(ATELIER.hexLin(h),''),h),size=v=>A(v=>{ATELIER.st.size=v},v),at=(x,y)=>A(([x,y])=>ATELIER.sample(x,y),[x,y]);
+const line=async(pts,steps=10)=>{const q=await p.locator('#stage').boundingBox(),m=([x,y])=>[q.x+x*q.width/1200,q.y+y*q.height/900];await p.mouse.move(...m(pts[0]));await p.mouse.down();for(const t of pts.slice(1))await p.mouse.move(...m(t),{steps});await p.mouse.up()};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const band=async(y,c,x0=150,x1=650)=>{await color(c);for(let k=-30;k<=30;k+=30)await line([[x0,y+k],[x1,y+k]])};
+if(G==='paint'){
+ const mix=(a,b2,t=.5)=>A(([a,b2,t])=>ATELIER.linHex(ATELIER.mixColors(ATELIER.hexLin(a),ATELIER.hexLin(b2),t)),[a,b2,t]).then(rgb);
+ let m=await mix('#2a3fb0','#f6b915');ok('blue and yellow mix to green',m[1]>m[0]&&m[1]>m[2],m.join());
+ m=await mix('#d9261c','#f7f4ea');ok('red and white mix to pink',m[0]>220&&m[1]>90&&m[1]<190&&Math.abs(m[1]-m[2])<40,m.join());
+ m=await mix('#d9261c','#f6b915');ok('red and yellow mix to orange',m[0]>210&&m[1]>60&&m[1]<140&&m[2]<70,m.join());
+ m=await mix('#d9261c','#1f8a6a');ok('opposites mix to a muted color',Math.max(...m)-Math.min(...m)<60,m.join());
+ m=await mix('#2a3fb0','#2a3fb0');ok('a color mixed with itself stays itself',Math.abs(m[0]-0x2a)<6&&Math.abs(m[1]-0x3f)<6&&Math.abs(m[2]-0xb0)<6,m.join());
+ // wet into wet
+ await brush('oil');await size(60);await band(200,'#f6b915');let y0=await at(400,200);ok('fresh oil paint is wet and stands up from the canvas',y0.wetCoat>.8&&y0.wet>.5&&y0.thick>.05,JSON.stringify(y0));
+ await color('#2a3fb0');await size(50);await line([[200,200],[600,200]]);let s=await at(420,200),c=rgb(s.color);ok('blue drawn through wet yellow turns green',c[1]>c[0]&&c[1]>c[2],s.color);
+ // wet over dry
+ await size(60);await band(450,'#f6b915');await A(()=>ATELIER.dryAll());y0=await at(400,450);ok('"Dry" leaves no wet paint',y0.wetCoat===0&&y0.wet===0&&y0.cover>.9,JSON.stringify(y0));
+ await color('#2a3fb0');await size(50);await line([[200,450],[600,450]]);s=await at(420,450);c=rgb(s.color);ok('the same blue over dry yellow stays blue',c[2]>c[0]+40&&c[2]>c[1]+30,s.color);
+ // the blender moves wet paint and leaves dry paint alone
+ const dryBefore=(await at(400,480)).color;await brush('blend');await size(70);await line([[200,480],[600,480],[200,485]]);ok('the blender does not disturb dry paint',(await at(400,480)).color===dryBefore);
+ await brush('oil');await size(60);await band(700,'#d9261c',150,400);await band(700,'#f7f4ea',400,650);const edge=(await at(400,700)).color;await brush('blend');await size(80);for(let i=0;i<3;i++)await line([[250,700],[550,700],[250,705]]);
+ s=await at(400,700);c=rgb(s.color);ok('the blender mixes wet neighbours into each other',c[0]>200&&c[1]>80&&c[1]<215&&s.color!==edge,edge+' -> '+s.color);
+ // other tools
+ await brush('water');await size(90);await color('#2f86c9');await line([[750,150],[1100,150]]);s=await at(920,150);ok('watercolor is thin, see-through and flat',s.cover>.05&&s.cover<.7&&s.thick===0&&s.wetCoat===0,JSON.stringify(s));
+ await brush('pastel');await size(60);await color('#a3162e');await line([[750,300],[1100,300]]);const covers=[];for(let x=800;x<=1050;x+=5)covers.push((await at(x,300)).cover);ok('pastel catches on the weave of the canvas',Math.max(...covers)>.5&&Math.min(...covers)<.35,covers.map(v=>v.toFixed(1)).join(' '));
+ await brush('oil');await size(60);await color('#1f8a6a');await line([[750,500],[1100,500]]);const before=await at(920,500);await brush('scrape');await size(70);await line([[750,500],[1100,500]]);await line([[1100,500],[750,500]]);s=await at(920,500);ok('the scraper takes paint off',s.cover<before.cover*.4,JSON.stringify([before.cover,s.cover]));
+ // undo
+ await brush('oil');await color('#17151a');const clean=(await at(920,700)).cover;await line([[750,700],[1100,700]]);ok('a stroke lands',(await at(920,700)).cover>.8);await p.click('#undo');ok('Undo takes the last stroke back',(await at(920,700)).cover===clean);
+ // picking a mixed color up
+ await p.click('#pick');{const q=await p.locator('#stage').boundingBox();await p.mouse.click(q.x+420*q.width/1200,q.y+200*q.height/900)}const picked=await A(()=>ATELIER.linHex(ATELIER.st.color));c=rgb(picked);ok('Pick takes the mixed green off the canvas',c[1]>c[0]&&c[1]>c[2],picked);
+ // the lighting: a ridge of paint is brighter on the side facing the light than on the other
+ await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');await brush('knife');await size(90);await color('#c98f2b');await line([[300,400],[900,400]]);await A(()=>ATELIER.dryAll());await p.waitForTimeout(200);
+ const lum=await A(()=>{const d=document.getElementById('paint').getContext('2d').getImageData(0,0,1200,900).data;let lo=255,hi=0;for(let y=340;y<460;y++)for(let x=400;x<800;x+=3){const i=(y*1200+x)*4,v=(d[i]+d[i+1]+d[i+2])/3;if(v<lo)lo=v;if(v>hi)hi=v}return{lo,hi}});ok('thick paint is lit: bright ridges and shadowed sides',lum.hi-lum.lo>40,JSON.stringify(lum));
+ await p.screenshot({path:T+'/atelier-paint.png'});
+}
+if(G==='page'){
+ await p.selectOption('#page','sun');ok('the outline option appears with a page',await p.isVisible('#insideRow'));
+ // the sun's face is a circle of radius 130 around (500,375) on the 1000 x 750 sheet: on the canvas, radius 156 around (600,450)
+ await brush('oil');await size(110);await color('#f6b915');const sweep=[[600,330],...Array.from({length:14},(_,i)=>[i%2?330:870,300+i*24])];await line(sweep,8);
+ const inside=await at(600,340),outside=await at(400,330),far=await at(860,560);ok('inside the lines: the face is painted',inside.cover>.8,JSON.stringify(inside));ok('and nothing goes outside it',outside.cover===0&&far.cover===0,JSON.stringify([outside,far]));
+ await color('#2f86c9');await line([[60,60],...Array.from({length:16},(_,i)=>[i%2?60:1140,60+i*50])],8);const sky=await at(100,100),face=await at(600,340);ok('a stroke that starts in the sky stays out of the face',sky.cover>.5&&rgb(face.color)[0]>200,JSON.stringify([sky.color,face.color]));
+ await p.click('#undo');await color('#d9261c');await size(60);await line([[600,293],[600,330],[640,330]]);{const out=await at(600,268),inn=await at(600,330),c=rgb(inn.color);ok('a stroke that begins right on an outline is still kept to one side of it',out.cover===0||(c[1]>150&&c[0]>200),JSON.stringify([out,inn]))}
+ await p.click('#undo');await p.uncheck('#inside');await color('#1f8a6a');await size(110);await line([[330,560],[870,560]]);ok('with the box unticked the brush paints freely across the lines',(await at(600,560)).cover>.8&&(await at(360,560)).cover>.5);
+ await p.selectOption('#page','');ok('a blank canvas has no outline option',!await p.isVisible('#insideRow'));
+ // saving
+ await p.selectOption('#page','sun');await p.click('#save');await p.waitForFunction(()=>!document.getElementById('note').hidden,null,{timeout:15000});ok('Save says where it went',(await p.textContent('#note'))==='Saved in My Pictures');await p.screenshot({path:T+'/atelier-page.png'});
+ const rec=await A(()=>new Promise(res=>{const q=indexedDB.open('doodle-studio',1);q.onsuccess=()=>{const g=q.result.transaction('art').objectStore('art').getAll();g.onsuccess=()=>{q.result.close();res(g.result.map(a=>({title:a.title,size:a.blob&&a.blob.size,type:a.blob&&a.blob.type,thumb:(a.thumb||'').slice(0,22)})))}}}));
+ ok('the picture is stored the way the rest of the app stores pictures',rec.length===1&&rec[0].title==='Painting'&&rec[0].size>5000&&rec[0].type==='image/png'&&rec[0].thumb.startsWith('data:image/jpeg'),JSON.stringify(rec));
+ const own=reqs.slice();
+ await p.goto(U);await p.waitForTimeout(300);await p.click('[data-go=gallery]');await p.waitForTimeout(300);ok('and it shows in My Pictures',await p.locator('.artbtn').count()===1);await p.click('.artbtn');await p.click('#viewEdit');await p.waitForTimeout(400);ok('and opens there',await A(()=>{const d=document.getElementById('drawC').getContext('2d').getImageData(0,0,1200,900).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i])n++;return n})===1080000);
+ // phones
+ for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.goto(U+'atelier.html');await p.waitForTimeout(300);const r=await A(()=>{const s=document.getElementById('stage').getBoundingClientRect(),cut=[];for(const e of document.querySelectorAll('.top button,.top a,.brush')){const q=e.getBoundingClientRect();if(q.width&&(q.right>innerWidth+1||q.bottom>innerHeight+1||q.left<-1||q.top<-1)){let a=e.parentElement,sc=false;for(;a&&a!==document.body;a=a.parentElement)if(/auto|scroll/.test(getComputedStyle(a).overflowX+getComputedStyle(a).overflowY))sc=true;if(!sc)cut.push(e.id||e.className)}}return{cut,fit:s.left>=0&&s.top>=0&&s.right<=innerWidth+1&&s.bottom<=innerHeight+1,ratio:s.width/s.height,share:s.width*s.height/(innerWidth*innerHeight),side:document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: the canvas is whole and 4 by 3, nothing is cut off`,r.fit&&Math.abs(r.ratio-4/3)<.02&&!r.cut.length&&!r.side&&r.share>.2,JSON.stringify(r));await p.screenshot({path:`${T}/atelier-${w}x${h}.png`})}
+ ok('the Atelier fetches nothing from anywhere but the app itself, not even a font',own.every(u=>u.startsWith(U)||u.startsWith('data:')||u.startsWith('blob:')),own.filter(u=>!u.startsWith(U)).join());
+ const app=fs.readFileSync(path.join(NEW,'index.html'),'utf8')+fs.readFileSync(path.join(NEW,'app.js'),'utf8');ok('the app she uses does not link to the prototype',!/atelier/i.test(app));
+}
+ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});

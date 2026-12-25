@@ -121,3 +121,44 @@ Ideas only. No artwork, lessons or look is copied from any other app.
 | T1 | Draw on a photo | Put off for now, as is the spray brush. If it returns: the photo is chosen behind the grown-up lock, the owner decides whether the photo itself is kept in saved pictures and drafts, and photos never enter Duo | Deferred |
 
 Left out on purpose: posting drawings, comments, followers and any other social feature. Full layers and moving parts of a drawing stay out for now, as the first brief decided.
+
+# Plan: the Atelier, a painting studio for older children and grown-ups
+
+Proposed on 2026-12-25 at the owner's request: real brushes, layers, painting inside an outline or freely, colors that mix like paint, wet paint that blends and dry paint that doesn't, the depth of thick paint, and a calmer, grown-up look. Merging this file is the owner's approval of the direction. The child's studio stays as it is, beside it.
+
+## What already exists (step A0, a prototype)
+
+`drawing-studio/atelier.html`, not linked from the child's app. It works offline in the sense that it fetches nothing, but it is not yet in the offline cache.
+
+- **Pigment mixing.** Wet colors mix the way pigments do: blue and yellow make green, red and white make pink, opposites make greys.
+- **Wet and dry.** Every spot has a dry coat and a wet coat. A brush stirs only the wet coat, picks paint up and carries it. Dry paint is only covered. Paint dries slowly, quickly, or stays wet; "Dry" dries it at once.
+- **Thick paint.** Brushes leave ridges, lit from the upper left, and wet paint shines.
+- **Seven tools:** oil brush, palette knife, watercolor, soft pastel, ink pen, blender, scraper.
+- **Inside the lines.** On any coloring page a stroke can be kept inside the shape it starts in, or painted freely.
+- Fifteen named pigments, picking a mixed color back off the canvas, undo, saving into My Pictures.
+
+Known limits of the prototype: one paint layer, no zoom, twelve undo steps, the paint is worked out on the processor (speed on the real tablet is untested), and a saved painting reopens as a flat picture.
+
+## Milestones
+
+| # | Milestone | What the painter notices | Status |
+|---|---|---|---|
+| A0 | Prototype paint engine | Everything listed above | In review |
+| A1 | Layers | Several sheets of paint: add, hide, reorder, fade, merge. The outline is its own layer. A painting reopens with its layers | Not started |
+| A2 | Comfort | Two-finger zoom and pan, S Pen pressure and tilt, a resting palm ignored, longer undo, and speed on the real tablet (moving the paint to the graphics chip if needed) | Not started |
+| A3 | Color | A mixing tray beside the canvas, a color wheel, recent and saved palettes, thin glazes of see-through color | Not started |
+| A4 | More brushes | Flat, fan, fine round, sponge, spray, marker, pencil and charcoal, each with a few settings. Watercolor that runs and blooms on wet paper | Not started |
+| A5 | Light and surface | Move the light, choose canvas, linen or watercolor paper, matte or glossy, how strongly thick paint shows | Not started |
+| A6 | Pages for grown-ups | Original, more intricate coloring pages, and a reference photo beside the canvas that never leaves the device | Not started |
+| A7 | A place in the app | A calm entry to the Atelier from the home screen, the Atelier in the offline cache, and its look carried through | Not started |
+| A8 | Keepsakes | Replay a painting stroke by stroke, and export it at full size | Not started |
+
+## For the owner to decide
+
+1. **Beside or instead.** The plan keeps the child's bright studio and adds the Atelier beside it. The other choice is to restyle the whole app in the Atelier's look.
+2. **Who may enter.** Open to her from the home screen, or behind the grown-ups question.
+3. **Order.** The plan puts layers first because it was asked for by name. Zoom and tablet speed (A2) may matter more in daily use.
+
+## Rules that stay
+
+Nothing in the Atelier is sent anywhere. No accounts, no sharing, no purchases. Only original pages and brushes: ideas may come from other painting apps, artwork and look may not. Saved pictures already on the tablet must keep opening. Duo stays on its own sheet with a crayon, and is not connected to the Atelier.

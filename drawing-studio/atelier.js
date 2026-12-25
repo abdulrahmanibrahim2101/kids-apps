@@ -1,0 +1,362 @@
+/* Doodle Studio: Atelier, a prototype painting studio for older children and grown-ups.
+   Everything happens on this device: no network, no accounts, nothing sent anywhere.
+
+   How the paint works
+   - Pigment mixing. A color is turned into how much light it reflects in eight bands of the rainbow.
+     Wet paints are mixed there the way pigments mix (Kubelka-Munk), so blue and yellow make green
+     and opposites make greys, instead of the pale averages a screen normally gives.
+   - Wet and dry. Every spot of the canvas has two coats: dry paint underneath and wet paint on top.
+     A brush only ever stirs the wet coat: dragged through it, it picks some up, carries it along and
+     mixes into what it meets, while still feeding its own paint. The dry coat underneath is never
+     disturbed, only covered. The wet coat dries by itself and then joins the dry one; "Dry" does it at once.
+   - Thickness. Every spot also knows how thick its paint is. The picture is lit from the upper left,
+     so ridges left by the bristles catch the light, and wet paint shines a little.
+   - Inside the lines. On a coloring page, a stroke can be kept inside the shape it started in.
+*/
+(function () {
+  'use strict';
+  const W = 1200, H = 900, N = W * H;
+  const $ = s => document.querySelector(s);
+
+  /* ---------- pigment mixing ---------- */
+  const BANDS = 8;
+  const SB = [.86, .93, .80, .46, .20, .04, .01, .00], SG = [.00, .03, .19, .52, .76, .46, .09, .02], SR = [.14, .04, .01, .02, .04, .50, .90, .98];
+  const DR = new Float32Array(BANDS), DG = new Float32Array(BANDS), DB = new Float32Array(BANDS);
+  { // the way back from eight bands to red, green, blue: exact for any color that was not mixed
+    const S = [SR, SG, SB], M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < BANDS; k++) M[i][j] += S[i][k] * S[j][k];
+    const [a, b, c] = M[0], [d, e, f] = M[1], [g, h, i] = M[2], det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    const inv = [[(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det], [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det], [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det]];
+    for (let k = 0; k < BANDS; k++) {
+      DR[k] = inv[0][0] * SR[k] + inv[0][1] * SG[k] + inv[0][2] * SB[k];
+      DG[k] = inv[1][0] * SR[k] + inv[1][1] * SG[k] + inv[1][2] * SB[k];
+      DB[k] = inv[2][0] * SR[k] + inv[2][1] * SG[k] + inv[2][2] * SB[k];
+    }
+  }
+  // how strongly a paint asserts itself in a mix: whites and pale tints more, blacks less
+  const strength = (r, g, b) => 0.4 + 0.6 * Math.sqrt(Math.max(r, g, b, 0)) + 3 * Math.min(r, g, b) ** 2;
+  const absorb = new Float32Array(BANDS); let brushStrength = 1; // the brush's paint, ready to be mixed
+  function loadBrushPaint(r, g, b) {
+    for (let k = 0; k < BANDS; k++) { let v = r * SR[k] + g * SG[k] + b * SB[k]; v = v < .012 ? .012 : v > 1 ? 1 : v; absorb[k] = (1 - v) * (1 - v) / (2 * v); }
+    brushStrength = strength(r, g, b);
+  }
+  const out3 = new Float32Array(3);
+  // mix canvas color (r,g,b) with the brush's paint; t = share of brush paint. Result in out3.
+  function mixWithBrush(r, g, b, t) {
+    const sa = strength(r, g, b); t = t * brushStrength / ((1 - t) * sa + t * brushStrength);
+    let R = 0, G = 0, B = 0;
+    for (let k = 0; k < BANDS; k++) {
+      let v = r * SR[k] + g * SG[k] + b * SB[k]; v = v < .012 ? .012 : v > 1 ? 1 : v;
+      const A = (1 - v) * (1 - v) / (2 * v) * (1 - t) + absorb[k] * t, m = 1 + A - Math.sqrt(A * A + 2 * A);
+      R += DR[k] * m; G += DG[k] * m; B += DB[k] * m;
+    }
+    out3[0] = R < 0 ? 0 : R > 1 ? 1 : R; out3[1] = G < 0 ? 0 : G > 1 ? 1 : G; out3[2] = B < 0 ? 0 : B > 1 ? 1 : B;
+  }
+  function mixColors(a, b, t) { loadBrushPaint(b[0], b[1], b[2]); mixWithBrush(a[0], a[1], a[2], t); return [out3[0], out3[1], out3[2]]; }
+  const toLin = v => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
+  const hexLin = h => [1, 3, 5].map(i => toLin(parseInt(h.slice(i, i + 2), 16)));
+  const SRGB = new Uint8Array(2049); for (let i = 0; i <= 2048; i++) { const v = i / 2048; SRGB[i] = Math.round(255 * (v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055)); }
+  const linHex = c => '#' + c.map(v => SRGB[Math.max(0, Math.min(2048, Math.round(v * 2048)))].toString(16).padStart(2, '0')).join('');
+
+  /* ---------- the canvas ----------
+     dcol, dcov: the dry coat, its color and how much it covers the canvas.
+     wcol, wamt: the wet coat on top. wet: how workable it still is, 1 fresh to 0 dry. hgt: how thick the paint stands. */
+  const dcol = new Float32Array(N * 3), dcov = new Float32Array(N), wcol = new Float32Array(N * 3), wamt = new Float32Array(N), wet = new Float32Array(N), hgt = new Float32Array(N);
+  const LAYERS = [[dcol, 3], [dcov, 1], [wcol, 3], [wamt, 1], [wet, 1], [hgt, 1]];
+  const grain = new Float32Array(N), region = new Uint8Array(N), barrier = new Uint8Array(N);
+  const PAPER = hexLin('#f4efe2');
+  { // a woven canvas texture with a little irregularity, made once
+    let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const gw = 151, gh = 113, g = new Float32Array(gw * gh); for (let i = 0; i < g.length; i++) g[i] = rnd();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const fx = x / 8, fy = y / 8, x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0;
+      const n = (g[y0 * gw + x0] * (1 - tx) + g[y0 * gw + x0 + 1] * tx) * (1 - ty) + (g[(y0 + 1) * gw + x0] * (1 - tx) + g[(y0 + 1) * gw + x0 + 1] * tx) * ty;
+      const weave = 0.5 + 0.25 * Math.sin(x * 1.05) * Math.sin(y * 1.05) + 0.25 * Math.sin((x + y) * 0.37) * Math.sin((x - y) * 0.41);
+      grain[y * W + x] = Math.max(0, Math.min(1, 0.55 * weave + 0.45 * n));
+    }
+  }
+  const view = $('#paint'), vctx = view.getContext('2d', { alpha: false });
+  const lines = $('#lines'), lctx = lines.getContext('2d');
+  for (const c of [view, lines]) { c.width = W; c.height = H; }
+  const img = vctx.createImageData(W, H), px = img.data;
+  let dirty = null; // the part of the picture that needs to be drawn again: [x0, y0, x1, y1]
+  const touch = (x0, y0, x1, y1) => { dirty = dirty ? [Math.min(dirty[0], x0), Math.min(dirty[1], y0), Math.max(dirty[2], x1), Math.max(dirty[3], y1)] : [x0, y0, x1, y1]; };
+
+  // light from the upper left; H is the direction half-way between light and eye
+  const LX = -0.50, LY = -0.62, HZ = 0.92, HX = LX * 0.42, HY = LY * 0.42;
+  function render() {
+    if (!dirty) return;
+    const x0 = Math.max(1, dirty[0] - 2), y0 = Math.max(1, dirty[1] - 2), x1 = Math.min(W - 2, dirty[2] + 2), y1 = Math.min(H - 2, dirty[3] + 2);
+    dirty = null;
+    if (x1 < x0 || y1 < y0) return;
+    for (let y = y0; y <= y1; y++) for (let x = x0, i = y * W + x; x <= x1; x++, i++) {
+      const a = wamt[i], d = dcov[i], c = a + (1 - a) * d, w = wet[i] * a, tex = grain[i];
+      // thickness of the paint, plus the weave of the canvas where paint is thin
+      const lift = 0.05 * (1 - 0.7 * c);
+      const hl = hgt[i - 1] + grain[i - 1] * lift, hr = hgt[i + 1] + grain[i + 1] * lift, hu = hgt[i - W] + grain[i - W] * lift, hd = hgt[i + W] + grain[i + W] * lift;
+      const gx = (hl - hr) * 2.0, gy = (hu - hd) * 2.0;
+      let shade = 1 + (gx * LX + gy * LY); shade = shade < .55 ? .55 : shade > 1.45 ? 1.45 : shade;
+      const inv = 1 / Math.sqrt(gx * gx + gy * gy + 1), nh = (gx * HX + gy * HY + HZ) * inv;
+      const shine = nh > 0 ? Math.pow(nh, 40) * c * (0.05 + 0.32 * w) : 0;
+      const dim = (1 - 0.05 * w) * shade, pt = 0.965 + 0.035 * tex, j = i * 3, o = i * 4;
+      let r = PAPER[0] * pt, g = PAPER[1] * pt, b = PAPER[2] * pt;
+      r += (dcol[j] - r) * d; g += (dcol[j + 1] - g) * d; b += (dcol[j + 2] - b) * d;       // the dry coat over the canvas
+      r += (wcol[j] - r) * a; g += (wcol[j + 1] - g) * a; b += (wcol[j + 2] - b) * a;       // the wet coat over that
+      r = r * dim + shine; g = g * dim + shine; b = b * dim + shine;
+      px[o] = SRGB[r <= 0 ? 0 : r >= 1 ? 2048 : (r * 2048) | 0]; px[o + 1] = SRGB[g <= 0 ? 0 : g >= 1 ? 2048 : (g * 2048) | 0]; px[o + 2] = SRGB[b <= 0 ? 0 : b >= 1 ? 2048 : (b * 2048) | 0]; px[o + 3] = 255;
+    }
+    vctx.putImageData(img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+  }
+  (function frame() { render(); requestAnimationFrame(frame); })();
+
+  /* ---------- brushes ---------- */
+  // kind: 'paint' lays a wet coat that mixes; 'dry' marks the dry coat directly; 'glaze' stains it with see-through color.
+  // flow: how much paint a touch leaves. wet: how wet that paint is. pickup: how much wet paint the brush lifts
+  // and carries. thick: how much it builds up. hard: how sharp the edge is. texture: how much the canvas shows through.
+  const BRUSHES = {
+    oil:    { name: 'Oil brush', kind: 'paint', flow: .8, wet: 1, pickup: .30, thick: .9, hard: .55, bristles: .6, texture: .1, runsOut: .00035 },
+    knife:  { name: 'Palette knife', kind: 'paint', flow: 1, wet: 1, pickup: .55, thick: 1.5, hard: .9, bristles: .10, texture: 0, runsOut: .0012, flat: true },
+    water:  { name: 'Watercolor', kind: 'glaze', flow: .16, wet: .9, pickup: .10, thick: 0, hard: .15, bristles: 0, texture: .05, runsOut: 0 },
+    pastel: { name: 'Soft pastel', kind: 'dry', flow: .6, wet: 0, pickup: 0, thick: .1, hard: .45, bristles: 0, texture: .9, runsOut: 0 },
+    ink:    { name: 'Ink pen', kind: 'dry', flow: 1, wet: 0, pickup: 0, thick: .04, hard: .85, bristles: 0, texture: 0, runsOut: 0, thin: .22 },
+    blend:  { name: 'Blender', kind: 'blend', flow: .5, wet: 0, pickup: .6, thick: 0, hard: .25, bristles: .5, texture: 0, runsOut: 0 },
+    scrape: { name: 'Scraper', kind: 'erase', flow: .8, wet: 0, pickup: 0, thick: 0, hard: .6, bristles: .3, texture: .2, runsOut: 0 },
+  };
+  const st = { brush: 'oil', color: hexLin('#2a3fb0'), size: 34, paint: .8, water: .8, inside: true, drying: 'slow', picking: false, page: '' };
+  const streak = new Float32Array(32);
+  let paintC = [0, 0, 0], load = 1, masked = false, undoNow = null, last = null, lastAngle = 0, carry = 0;
+
+  /* undo: before a stroke changes a 100 x 100 tile for the first time, the tile is kept */
+  const TILE = 100, TW = Math.ceil(W / TILE), undo = [];
+  function keepTile(tx, ty) {
+    const key = ty * TW + tx; if (undoNow.has(key)) return;
+    const x0 = tx * TILE, y0 = ty * TILE, w = Math.min(TILE, W - x0), h = Math.min(TILE, H - y0);
+    const t = { x0, y0, w, h, data: LAYERS.map(([arr, n]) => { const keep = new Float32Array(w * h * n); for (let y = 0; y < h; y++) { const a = ((y0 + y) * W + x0) * n; keep.set(arr.subarray(a, a + w * n), y * w * n); } return keep; }) };
+    undoNow.set(key, t);
+  }
+  function undoLast() {
+    const tiles = undo.pop(); if (!tiles) return;
+    for (const t of tiles.values()) {
+      LAYERS.forEach(([arr, n], li) => { for (let y = 0; y < t.h; y++) arr.set(t.data[li].subarray(y * t.w * n, (y + 1) * t.w * n), ((t.y0 + y) * W + t.x0) * n); });
+      touch(t.x0, t.y0, t.x0 + t.w, t.y0 + t.h);
+    }
+    $('#undo').disabled = !undo.length;
+  }
+
+  /* one touch of the brush at (cx, cy) */
+  function dab(cx, cy, pressure, angle) {
+    const B = BRUSHES[st.brush], r = Math.max(1.5, st.size * (B.thin || 1) * (0.55 + 0.6 * pressure) / 2);
+    const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(W - 1, Math.ceil(cx + r)), y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(H - 1, Math.ceil(cy + r));
+    if (x1 < x0 || y1 < y0) return;
+    for (let ty = (y0 / TILE) | 0; ty <= (y1 / TILE) | 0; ty++) for (let tx = (x0 / TILE) | 0; tx <= (x1 / TILE) | 0; tx++) keepTile(tx, ty);
+    const sn = Math.sin(angle), cs = Math.cos(angle), flow = B.flow * st.paint * (0.45 + 0.75 * pressure) * load;
+    const wetness = B.wet * st.water, [br, bg, bb] = paintC;
+    loadBrushPaint(br, bg, bb);
+    let pr = 0, pg = 0, pb = 0, pw = 0, area = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0, i = y * W + x; x <= x1; x++, i++) {
+      if (masked && !region[i]) continue;
+      const dx = x - cx, dy = y - cy;
+      let d = Math.sqrt(dx * dx + dy * dy) / r;
+      if (B.flat) d = Math.max(Math.abs(dx * cs + dy * sn) / (r * 0.45), Math.abs(-dx * sn + dy * cs) / r); // a blade, not a disc
+      if (d >= 1) continue;
+      let m = d <= B.hard ? 1 : (1 - d) / (1 - B.hard); m = m * m * (3 - 2 * m);
+      const across = (-dx * sn + dy * cs) / r, s = streak[((across + 1) * 15.5) | 0];
+      if (B.bristles) m *= 1 - B.bristles * (1 - s);
+      if (B.texture) { const t = (grain[i] + pressure * 0.3 - 0.42) / 0.3; m *= 1 - B.texture * (t <= 0 ? 1 : t >= 1 ? 0 : 1 - t); } // dry media skip the hollows of the canvas
+      if (m <= .003) continue;
+      area += m;
+      const j = i * 3, wa = wamt[i], w = wet[i], a = Math.min(1, m * flow);
+      if (wa > .02 && w > .02) { const k = m * w * wa; pr += wcol[j] * k; pg += wcol[j + 1] * k; pb += wcol[j + 2] * k; pw += k; }
+      if (B.kind === 'erase') { wamt[i] = wa * (1 - a); dcov[i] *= 1 - a; hgt[i] *= 1 - a; continue; }
+      if (B.kind === 'blend') { // stirs the wet coat only; dry paint does not move
+        if (wa > .02 && w > .02) { mixWithBrush(wcol[j], wcol[j + 1], wcol[j + 2], a * w); wcol[j] = out3[0]; wcol[j + 1] = out3[1]; wcol[j + 2] = out3[2]; hgt[i] *= 1 - 0.3 * a * w; }
+        continue;
+      }
+      if (B.kind === 'glaze') { // thin, see-through color that stains the dry coat; fresh washes run into each other
+        const d = dcov[i];
+        if (d < .02) { dcol[j] = br; dcol[j + 1] = bg; dcol[j + 2] = bb; }
+        else if (w > .05 && wa < .02) { mixWithBrush(dcol[j], dcol[j + 1], dcol[j + 2], a * 1.6 > 1 ? 1 : a * 1.6); dcol[j] = out3[0]; dcol[j + 1] = out3[1]; dcol[j + 2] = out3[2]; }
+        else { const t = a * 1.4 > 1 ? 1 : a * 1.4; dcol[j] *= 1 - t + t * br; dcol[j + 1] *= 1 - t + t * bg; dcol[j + 2] *= 1 - t + t * bb; }
+        const edge = Math.sqrt(dx * dx + dy * dy) / r;
+        dcov[i] = d + (1 - d) * a * (0.55 + 0.45 * edge * edge); // a little more color gathers at the edge of a wash
+        if (wa < .02) wet[i] = Math.min(1, w + wetness * a * 3);
+        continue;
+      }
+      if (B.kind === 'dry') { // chalk and ink mark the dry coat directly and cover what is there
+        const d = dcov[i];
+        if (d < .02) { dcol[j] = br; dcol[j + 1] = bg; dcol[j + 2] = bb; } else { dcol[j] += (br - dcol[j]) * a; dcol[j + 1] += (bg - dcol[j + 1]) * a; dcol[j + 2] += (bb - dcol[j + 2]) * a; }
+        dcov[i] = d + (1 - d) * a; hgt[i] = Math.min(3, hgt[i] + a * B.thick * 0.2);
+        continue;
+      }
+      // body color: a wet coat. It mixes with wet paint already there, and simply lies over dry paint.
+      if (wa < .02) { wcol[j] = br; wcol[j + 1] = bg; wcol[j + 2] = bb; }
+      else { mixWithBrush(wcol[j], wcol[j + 1], wcol[j + 2], w > .05 ? a : 1 - (1 - a) * (1 - a)); wcol[j] = out3[0]; wcol[j + 1] = out3[1]; wcol[j + 2] = out3[2]; }
+      wamt[i] = wa + (1 - wa) * a;
+      wet[i] = Math.min(1, w + (1 - w) * (0.4 + 0.6 * wetness) * (a > .5 ? 1 : a * 2));
+      if (B.thick) { const add = a * B.thick * (0.35 + 0.65 * s) * 0.5; hgt[i] = B.flat ? hgt[i] * (1 - a * .6) + add * 1.2 : Math.min(3, hgt[i] + add * 0.6); }
+    }
+    // wet paint under the brush climbs into the bristles and travels on
+    if (pw > 0 && B.pickup) {
+      const rate = Math.min(.8, B.pickup * Math.min(1, pw / Math.max(area, 1) * 2.5));
+      if (B.kind === 'blend' && !carry) { paintC = [pr / pw, pg / pw, pb / pw]; carry = 1; }
+      else paintC = mixColors(paintC, [pr / pw, pg / pw, pb / pw], rate);
+    }
+    // ...while the brush keeps feeding its own paint from higher up the bristles, as long as it has some
+    if (B.kind === 'paint') paintC = mixColors(paintC, st.color, 0.10 * load);
+    touch(x0, y0, x1, y1);
+  }
+
+  function stroke(x, y, pressure) {
+    const B = BRUSHES[st.brush];
+    if (!last) { last = { x, y }; dab(x, y, pressure, lastAngle); return; }
+    const dx = x - last.x, dy = y - last.y, dist = Math.hypot(dx, dy), step = Math.max(1, st.size * (B.thin || 1) * 0.11);
+    if (dist < step) return;
+    lastAngle = Math.atan2(dy, dx);
+    for (let t = step; t <= dist; t += step) {
+      dab(last.x + dx * t / dist, last.y + dy * t / dist, pressure, lastAngle);
+      if (B.runsOut) load = Math.max(.3, load - B.runsOut * step); // the brush slowly runs out of paint
+    }
+    const done = Math.floor(dist / step) * step; last = { x: last.x + dx * done / dist, y: last.y + dy * done / dist };
+  }
+
+  /* inside the lines: the shape the stroke starts in, found by spreading out until the outlines stop it */
+  function findRegion(sx, sy) {
+    region.fill(0);
+    let p0 = sy * W + sx;
+    if (barrier[p0]) { // the stroke began right on an outline: take the nearest spot that is not a line
+      let best = -1, bd = 1e9;
+      for (let dy = -9; dy <= 9; dy++) for (let dx = -9; dx <= 9; dx++) { const x = sx + dx, y = sy + dy; if (x >= 0 && y >= 0 && x < W && y < H && !barrier[y * W + x] && dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = y * W + x; } }
+      if (best < 0) return false;
+      p0 = best;
+    }
+    const stack = [p0];
+    while (stack.length) {
+      let q = stack.pop(), x = q % W; const y = (q - x) / W;
+      while (x > 0 && !region[q - 1] && !barrier[q - 1]) { x--; q--; }
+      let up = false, down = false;
+      while (x < W && !region[q] && !barrier[q]) {
+        region[q] = 1;
+        if (y > 0) { const u = q - W; if (!region[u] && !barrier[u]) { if (!up) { stack.push(u); up = true; } } else up = false; }
+        if (y < H - 1) { const v = q + W; if (!region[v] && !barrier[v]) { if (!down) { stack.push(v); down = true; } } else down = false; }
+        x++; q++;
+      }
+    }
+    for (let pass = 0; pass < 3; pass++) { // let the paint tuck a little under the outline
+      const add = [];
+      for (let i = W; i < N - W; i++) if (!region[i] && barrier[i] && (region[i - 1] || region[i + 1] || region[i - W] || region[i + W])) add.push(i);
+      for (const i of add) region[i] = 1;
+    }
+    return true;
+  }
+
+  /* ---------- pointer ---------- */
+  let active = null;
+  const pos = e => { const r = view.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height, p: e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.6 }; };
+  const stage = $('#stage');
+  stage.addEventListener('pointerdown', e => {
+    if (active !== null || e.button > 0) return;
+    e.preventDefault();
+    const p = pos(e);
+    if (st.picking) { pick(p.x | 0, p.y | 0); return; }
+    active = e.pointerId; try { stage.setPointerCapture(e.pointerId); } catch {}
+    undoNow = new Map(); last = null; load = 1; carry = 0;
+    paintC = st.color.slice();
+    for (let i = 0; i < 32; i++) streak[i] = 0.25 + 0.75 * Math.random();
+    masked = st.inside && !!st.page && findRegion(Math.max(0, Math.min(W - 1, p.x | 0)), Math.max(0, Math.min(H - 1, p.y | 0)));
+    stroke(p.x, p.y, p.p);
+  });
+  stage.addEventListener('pointermove', e => {
+    if (e.pointerId !== active) return;
+    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const ev of (list.length ? list : [e])) { const p = pos(ev); stroke(p.x, p.y, p.p); }
+  });
+  const lift = e => {
+    if (e.pointerId !== active) return;
+    active = null;
+    if (undoNow && undoNow.size) { undo.push(undoNow); if (undo.length > 12) undo.shift(); $('#undo').disabled = false; }
+    undoNow = null; changed = true;
+  };
+  stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel', lift);
+  stage.addEventListener('contextmenu', e => e.preventDefault());
+
+  /* ---------- drying ---------- */
+  let anyWet = false, changed = false;
+  // a wet coat that has dried joins the dry coat underneath, and from then on is only ever covered
+  function settle(i) {
+    const a = wamt[i]; if (a > 0) { const j = i * 3, d = dcov[i], c = a + (1 - a) * d; if (c > 0) { const k = a / c; dcol[j] += (wcol[j] - dcol[j]) * k; dcol[j + 1] += (wcol[j + 1] - dcol[j + 1]) * k; dcol[j + 2] += (wcol[j + 2] - dcol[j + 2]) * k; } dcov[i] = c; wamt[i] = 0; }
+    wet[i] = 0;
+  }
+  setInterval(() => {
+    if (st.drying === 'wet' || active !== null) return;
+    const k = st.drying === 'fast' ? 0.80 : 0.955; let some = false;
+    for (let i = 0; i < N; i++) { const w = wet[i]; if (w > 0) { if (w < .05) settle(i); else wet[i] = w * k; some = true; } }
+    if (some || anyWet) touch(0, 0, W - 1, H - 1);
+    anyWet = some;
+  }, 1500);
+  function dryAll() { for (let i = 0; i < N; i++) if (wet[i] > 0 || wamt[i] > 0) settle(i); touch(0, 0, W - 1, H - 1); }
+
+  /* ---------- coloring pages ---------- */
+  const LESSONS = (window.DOODLE_LESSONS || []);
+  function setPage(id) {
+    st.page = id; lctx.clearRect(0, 0, W, H); barrier.fill(0);
+    const lesson = LESSONS.find(l => l.id === id);
+    if (lesson) {
+      lctx.save(); lctx.scale(W / 1000, W / 1000); lctx.lineCap = lctx.lineJoin = 'round'; lctx.strokeStyle = '#26232e'; lctx.lineWidth = 6;
+      for (const s of lesson.steps) for (const d of [s.paths].flat(Infinity)) lctx.stroke(new Path2D(d));
+      lctx.restore();
+      const a = lctx.getImageData(0, 0, W, H).data; for (let i = 0; i < N; i++) barrier[i] = a[i * 4 + 3] > 90 ? 1 : 0;
+    }
+    $('#insideRow').hidden = !lesson;
+  }
+
+  /* ---------- colors ---------- */
+  const PIGMENTS = [['Titanium white', '#f7f4ea'], ['Lemon yellow', '#f6dc3a'], ['Cadmium yellow', '#f6b915'], ['Yellow ochre', '#c98f2b'], ['Cadmium red', '#d9261c'], ['Alizarin crimson', '#a3162e'],
+    ['Rose', '#e0558a'], ['Ultramarine', '#2a3fb0'], ['Cerulean', '#2f86c9'], ['Viridian', '#1f8a6a'], ['Sap green', '#5a7d2a'], ['Burnt sienna', '#8a4a26'], ['Burnt umber', '#4a3220'], ['Payne\'s grey', '#3a4350'], ['Ivory black', '#17151a']];
+  function setColor(lin, name = '') {
+    st.color = lin; st.picking = false; $('#pick').classList.remove('on');
+    $('#chip').style.background = linHex(lin); $('#chipName').textContent = name || 'Mixed color';
+    document.querySelectorAll('.pigment').forEach(b => b.classList.toggle('sel', b.dataset.name === name));
+  }
+  function seen(i) { // the color the eye sees at one spot, without light and shadow
+    const j = i * 3, d = dcov[i], a = wamt[i], c = [0, 1, 2].map(k => { let v = PAPER[k]; v += (dcol[j + k] - v) * d; return v + (wcol[j + k] - v) * a; });
+    return { color: c, cover: a + (1 - a) * d };
+  }
+  function pick(x, y) { setColor(seen(y * W + x).color); }
+  $('#pigments').innerHTML = PIGMENTS.map(([n, h]) => `<button class="pigment" data-name="${n}" data-hex="${h}" style="background:${h}" title="${n}" aria-label="${n}"></button>`).join('');
+  document.querySelectorAll('.pigment').forEach(b => b.addEventListener('click', () => setColor(hexLin(b.dataset.hex), b.dataset.name)));
+  $('#pick').addEventListener('click', () => { st.picking = !st.picking; $('#pick').classList.toggle('on', st.picking); });
+
+  /* ---------- controls ---------- */
+  $('#brushes').innerHTML = Object.entries(BRUSHES).map(([id, b]) => `<button class="brush" data-id="${id}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#b-${id}"/></svg><span>${b.name}</span></button>`).join('');
+  function setBrush(id) { st.brush = id; document.querySelectorAll('.brush').forEach(b => b.classList.toggle('sel', b.dataset.id === id)); const B = BRUSHES[id]; $('#waterRow').hidden = !B.wet; $('#paintRow').hidden = B.kind === 'blend'; }
+  document.querySelectorAll('.brush').forEach(b => b.addEventListener('click', () => setBrush(b.dataset.id)));
+  for (const k of ['size', 'paint', 'water']) $('#' + k).addEventListener('input', e => { st[k] = k === 'size' ? +e.target.value : e.target.value / 100; });
+  $('#inside').addEventListener('change', e => { st.inside = e.target.checked; });
+  $('#drying').addEventListener('change', e => { st.drying = e.target.value; });
+  $('#page').innerHTML = '<option value="">Blank canvas</option>' + LESSONS.map(l => `<option value="${l.id}">${l.title}</option>`).join('');
+  $('#page').addEventListener('change', e => setPage(e.target.value));
+  $('#undo').addEventListener('click', undoLast);
+  $('#dry').addEventListener('click', dryAll);
+  $('#clear').addEventListener('click', () => {
+    if (changed && !confirm('Start a fresh canvas? This painting will be wiped.')) return;
+    for (const [arr] of LAYERS) arr.fill(0); undo.length = 0; $('#undo').disabled = true; changed = false; touch(0, 0, W - 1, H - 1);
+  });
+
+  /* ---------- save into My Pictures, in the same form the rest of the app uses ---------- */
+  function say(t) { const e = $('#note'); e.textContent = t; e.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { e.hidden = true; }, 2600); }
+  $('#save').addEventListener('click', async () => {
+    touch(0, 0, W - 1, H - 1); render();
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(view, 0, 0); x.drawImage(lines, 0, 0);
+    const t = document.createElement('canvas'); t.width = 360; t.height = 270; t.getContext('2d').drawImage(c, 0, 0, 360, 270);
+    try {
+      const blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!blob) throw 0;
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('doodle-studio', 1); r.onupgradeneeded = () => r.result.createObjectStore('art', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      await new Promise((res, rej) => { const tx = db.transaction('art', 'readwrite'); tx.objectStore('art').put({ id: Date.now(), title: 'Painting', blob, thumb: t.toDataURL('image/jpeg', 0.8) }); tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
+      db.close(); changed = false; say('Saved in My Pictures');
+    } catch { say('This could not be saved yet. Your painting is still here.'); }
+  });
+
+  setBrush('oil'); setColor(hexLin('#2a3fb0'), 'Ultramarine'); setPage(''); touch(0, 0, W - 1, H - 1);
+  // for the tests: paint without a hand
+  window.ATELIER = { st, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
+})();

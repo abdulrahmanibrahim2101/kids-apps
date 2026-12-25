@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#17161b">
+<title>Atelier · Doodle Studio</title>
+<link rel="stylesheet" href="atelier.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="b-oil" viewBox="0 0 24 24"><path d="M4 20c2.5.4 4.6-.6 5.6-2.6l1-2.1 2.9 2.9-2 1c-2.2 1.1-4.9 1.5-7.5.8z"/><path d="M11.5 14.4 19.4 4.6a1.5 1.5 0 0 1 2.2 2L14.4 17.3"/></symbol>
+  <symbol id="b-knife" viewBox="0 0 24 24"><path d="M3 21l5.5-5.5"/><path d="M8.5 15.5 12 12c3.5-3.5 7-6 9-8-1 4-3 8.5-6.5 12-1.6 1.6-3.8 1.6-6 -.5z"/></symbol>
+  <symbol id="b-water" viewBox="0 0 24 24"><path d="M12 3c3.2 4.2 6 7.4 6 11a6 6 0 0 1-12 0c0-3.6 2.8-6.8 6-11z"/><path d="M9 15a3 3 0 0 0 3 3"/></symbol>
+  <symbol id="b-pastel" viewBox="0 0 24 24"><rect x="5" y="9" width="15" height="6.5" rx="1.6" transform="rotate(-32 12 12)"/><path d="M4 20h6"/></symbol>
+  <symbol id="b-ink" viewBox="0 0 24 24"><path d="M12 3l5 8-5 10-5-10z"/><path d="M12 11v10"/><circle cx="12" cy="10" r="1.2"/></symbol>
+  <symbol id="b-blend" viewBox="0 0 24 24"><path d="M4 9c3-3 6 3 9 0s4-2 7 0"/><path d="M4 15c3-3 6 3 9 0s4-2 7 0"/></symbol>
+  <symbol id="b-scrape" viewBox="0 0 24 24"><path d="M5 17 14 8l4 4-9 9H5z"/><path d="M14 8l2.5-2.500a1.8 1.8 0 0 1 2.5 0l1.5 1.500a1.8 1.8 0 0 1 0 2.500L18 12"/></symbol>
+</svg>
+<header class="top">
+  <a class="back" href="./" aria-label="Back to Doodle Studio">‹</a>
+  <div class="title"><h1>Atelier</h1><small>pigment · wet &amp; dry · impasto</small></div>
+  <div class="acts">
+    <button id="undo" disabled>Undo</button>
+    <button id="dry" title="Dry all the paint now">Dry</button>
+    <button id="clear">New</button>
+    <button id="save" class="gold">Save</button>
+  </div>
+</header>
+<main class="desk">
+  <nav class="rail" id="brushes" aria-label="Brushes"></nav>
+  <section class="easel"><div class="stage" id="stage"><canvas id="paint"></canvas><canvas id="lines"></canvas></div></section>
+  <aside class="panel">
+    <div class="group">
+      <div class="now"><span id="chip"></span><div><b id="chipName"></b><small>Mix on the canvas, then pick the result up</small></div><button id="pick" title="Pick a color from the painting">Pick</button></div>
+      <div class="pigments" id="pigments"></div>
+    </div>
+    <div class="group">
+      <label>Size<input type="range" id="size" min="4" max="120" value="34"></label>
+      <label id="paintRow">Paint<input type="range" id="paint" min="5" max="100" value="80"></label>
+      <label id="waterRow">Wetness<input type="range" id="water" min="0" max="100" value="80"></label>
+    </div>
+    <div class="group">
+      <label>Drying<select id="drying"><option value="slow">Slowly</option><option value="fast">Quickly</option><option value="wet">Stays wet</option></select></label>
+      <label>Canvas<select id="page"></select></label>
+      <label class="check" id="insideRow" hidden><input type="checkbox" id="inside" checked> Stay inside the lines</label>
+    </div>
+  </aside>
+</main>
+<div class="note" id="note" hidden></div>
+<script src="lessons.js"></script>
+<script src="atelier.js"></script>
+</body>
+</html>
