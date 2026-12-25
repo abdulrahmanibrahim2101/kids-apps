@@ -18,7 +18,7 @@ elif [ "$1" = phone ]; then
 elif [ "$1" = trial ]; then
   P=; for g in flow refuse edge slow; do go trial.js $g x & P="$P $!"; done; wait $P
 elif [ "$1" = atelier ]; then
-  P=; for g in paint page keep door; do go atelier.js $g x & P="$P $!"; done; wait $P
+  P=; for g in paint page keep door layers; do go atelier.js $g x & P="$P $!"; done; wait $P
 elif [ "$1" = leaks ]; then
   P=; for g in pages finish; do for o in land port; do go leaks.js $g $o & P="$P $!"; done; done; wait $P
 else
