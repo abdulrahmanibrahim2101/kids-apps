@@ -153,6 +153,17 @@ if(G==='layers'){
  ok('Merge makes one layer of two',ls.length===1&&ls[0].current);ok('and the painting looks the same',await shot()===look);ok('Undo has nothing left that could bring half a layer back',await p.isDisabled('#undo'));
  await p.click('#layerAdd');await p.evaluate(()=>{const e=document.getElementById('opacity');e.value=40;e.dispatchEvent(new Event('input',{bubbles:true}))});await color('#1f8a6a');await line([[250,360],[950,360]]);await A(()=>ATELIER.dryAll());await p.waitForTimeout(200);const look2=await shot();await p.click('#layerMerge');await p.waitForTimeout(200);
  const diff=await A(()=>true);ok('merging a see-through layer keeps its look too',await shot()===look2||await (async()=>{c=rgb((await at(600,380)).color);return c[1]>100})(),String(look2));
+ // hidden layers are not merged
+ await p.click('#layerAdd');await color('#d9261c');await line([[250,620],[950,620]]);await p.click('[data-show="0"]');ok('Merge is off while the layer below is hidden',await p.isDisabled('#layerMerge'));await op('merge');ok('and nothing happens if it is asked anyway',(await L()).length===2);
+ await p.click('[data-show="0"]');await p.click('[data-show="1"]');ok('Merge is off while this layer is hidden',await p.isDisabled('#layerMerge'));await p.click('[data-show="1"]');
+ // Solid applies to the layer as a whole: drying does not change how it looks
+ await A(()=>ATELIER.dryAll());await size(60);await band(760,'#d9261c',300,900);await A(()=>ATELIER.dryAll());await band(760,'#2a3fb0',300,900);await p.evaluate(()=>{const e=document.getElementById('opacity');e.value=50;e.dispatchEvent(new Event('input',{bubbles:true}))});
+ const wetLook=await at(600,760);await A(()=>ATELIER.dryAll());const dryLook=await at(600,760);ok('wet blue over dry red at half Solid covers by half, before and after drying',Math.abs(wetLook.cover-dryLook.cover)<.01&&Math.abs(wetLook.cover-.5)<.03&&wetLook.color===dryLook.color,JSON.stringify([wetLook,dryLook]));
+ await p.evaluate(()=>{const e=document.getElementById('opacity');e.value=100;e.dispatchEvent(new Event('input',{bubbles:true}))});await p.click('#layerMerge');
+ // nothing about layers changes while a stroke is being made
+ {const q=await p.locator('#stage').boundingBox(),m=(x,y)=>[q.x+x*q.width/1200,q.y+y*q.height/900];await p.click('#layerAdd');const n=(await L()).length;await p.mouse.move(...m(300,200));await p.mouse.down();await p.mouse.move(...m(500,200),{steps:5});
+  await op('select',0);await op('add');await op('delete');await A(()=>ATELIER.undoLast());const mid=await L();await p.mouse.move(...m(700,200),{steps:5});await p.mouse.up();
+  ok('layers cannot be switched, added or deleted in the middle of a stroke',mid.length===n&&mid[n-1].current);await p.click('#undo');ok('so Undo takes the whole stroke back from the layer it was made on',(await at(400,200)).cover===0&&(await at(650,200)).cover===0);await p.click('#layerDel')}
  // limits and deleting
  for(let i=0;i<5;i++)await p.click('#layerAdd').catch(()=>{});ok('four layers is the most',(await L()).length===4&&await p.isDisabled('#layerAdd'));
  await color('#e0558a');await line([[250,700],[950,700]]);answer=false;const n0=asks.length;await p.click('#layerDel');ok('deleting a layer that has paint asks first, and No keeps it',asks.length===n0+1&&(await L()).length===4&&(await at(600,700)).cover>.5);

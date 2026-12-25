@@ -107,10 +107,12 @@
       // from the bottom layer up: color over color, and the thicknesses add
       let r = PAPER[0] * pt, g = PAPER[1] * pt, b = PAPER[2] * pt, bare = 1, w = 0, hl = 0, hr = 0, hu = 0, hd = 0;
       for (let v = 0; v < nv; v++) {
-        const l = vis[v], op = l.opacity, d = l.dcov[i] * op, a = l.wamt[i] * op, dc = l.dcol, wc = l.wcol, hg = l.hgt;
-        if (d > 0) { r += (dc[j] - r) * d; g += (dc[j + 1] - g) * d; b += (dc[j + 2] - b) * d; }       // the dry coat
-        if (a > 0) { r += (wc[j] - r) * a; g += (wc[j + 1] - g) * a; b += (wc[j + 2] - b) * a; const lw = l.wet[i] * a; if (lw > w) w = lw; } // the wet coat over it
-        bare *= (1 - d) * (1 - a);
+        const l = vis[v], op = l.opacity, d = l.dcov[i], a = l.wamt[i], hg = l.hgt;
+        if (d > 0 || a > 0) { // the layer's own two coats first, wet over dry; then the whole layer is as solid as it is set
+          const cl = a + (1 - a) * d, k = cl * op, fd = (1 - a) * d / cl, fa = a / cl, dc = l.dcol, wc = l.wcol;
+          r += (dc[j] * fd + wc[j] * fa - r) * k; g += (dc[j + 1] * fd + wc[j + 1] * fa - g) * k; b += (dc[j + 2] * fd + wc[j + 2] * fa - b) * k;
+          bare *= 1 - k; const lw = l.wet[i] * a * op; if (lw > w) w = lw;
+        }
         hl += hg[il] * op; hr += hg[ir] * op; hu += hg[iu] * op; hd += hg[id] * op;
       }
       const c = 1 - bare, lift = 0.05 * (1 - 0.7 * c); // the weave of the canvas shows where paint is thin
@@ -156,6 +158,7 @@
     undoNow.set(key, t);
   }
   function undoLast() {
+    if (active !== null) return;
     const tiles = undo.pop(); if (!tiles) return;
     bind(tiles.layer); // a stroke is taken back on the layer it was made on, whichever layer is being painted now
     // The sheet has gone on drying since this stroke was made. What comes back must be as dry as the paint
@@ -359,7 +362,12 @@
   }
   function seen(i) { // the color the eye sees at one spot through all the layers that are shown, without light and shadow
     const j = i * 3, c = PAPER.slice(); let bare = 1;
-    for (const l of layers) if (l.visible) { const d = l.dcov[i] * l.opacity, a = l.wamt[i] * l.opacity; for (let k = 0; k < 3; k++) { c[k] += (l.dcol[j + k] - c[k]) * d; c[k] += (l.wcol[j + k] - c[k]) * a; } bare *= (1 - d) * (1 - a); }
+    for (const l of layers) if (l.visible) {
+      const d = l.dcov[i], a = l.wamt[i]; if (!(d > 0 || a > 0)) continue;
+      const cl = a + (1 - a) * d, k = cl * l.opacity, fd = (1 - a) * d / cl, fa = a / cl;
+      for (let n = 0; n < 3; n++) c[n] += (l.dcol[j + n] * fd + l.wcol[j + n] * fa - c[n]) * k;
+      bare *= 1 - k;
+    }
     return { color: c, cover: 1 - bare };
   }
   function pick(x, y) { setColor(seen(y * W + x).color); }
@@ -380,6 +388,7 @@
   $('#undo').addEventListener('click', undoLast);
   $('#dry').addEventListener('click', dryAll);
   $('#clear').addEventListener('click', () => {
+    if (active !== null) return;
     if (unsaved() && !confirm('Start a fresh canvas? This painting has changes that are not saved.')) return;
     layers.length = 0; layerNo = 0; cur = 0; layers.push(makeLayer()); bind(layers[0]); showLayers(); undo.length = 0; $('#undo').disabled = true; rev++; savedRev = rev; painted = false; touch(0, 0, W - 1, H - 1);
   });
@@ -389,6 +398,7 @@
   const forget = l => { for (let n = undo.length - 1; n >= 0; n--) if (undo[n].layer === l) undo.splice(n, 1); $('#undo').disabled = !undo.length; }; // strokes on a layer that is gone or changed cannot be taken back
   const changedLook = () => { if (painted) rev++; touch(0, 0, W - 1, H - 1); showLayers(); };
   function layerOp(op, arg) {
+    if (active !== null) return; // not while a stroke is being made: the stroke and its undo belong to one layer
     const l = layers[cur];
     if (op === 'add') {
       if (layers.length >= MAX_LAYERS) return say('Four layers is the most. Merge two to make room.');
@@ -410,6 +420,8 @@
     if (op === 'merge') { // this layer is laid onto the one below, and the two become one
       if (cur === 0) return say('There is no layer below this one.');
       const under = layers[cur - 1], top = l, op1 = top.opacity;
+      if (!top.visible || !under.visible) return say('Show both layers before merging them.'); // merging keeps what is seen; hidden paint must not appear or vanish
+      if (op1 < 1) { bind(top); for (let i = 0; i < N; i++) if (wet[i] > 0 || wamt[i] > 0) settle(i); } // a faded layer goes down as one dry coat, so its look is kept exactly
       bind(under); for (let i = 0; i < N; i++) if (wet[i] > 0 || wamt[i] > 0) settle(i); // what lies underneath is dry by the time more is laid on it
       const op0 = under.opacity; // a see-through lower layer keeps its look: its paint is thinned to match, and the merged layer is solid
       for (let i = 0, j = 0; i < N; i++, j += 3) {
@@ -429,7 +441,7 @@
     if (st.page) rows.unshift(`<div class="layer fixed"><button class="eye${st.showLines ? '' : ' off'}" data-lines aria-label="${st.showLines ? 'Hide' : 'Show'} the outline" aria-pressed="${st.showLines}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg></button><span>Outline</span></div>`);
     $('#layerList').innerHTML = rows.join('');
     $('#opacity').value = Math.round(layers[cur].opacity * 100);
-    $('#layerAdd').disabled = layers.length >= MAX_LAYERS; $('#layerMerge').disabled = cur === 0; $('#layerDel').disabled = layers.length < 2;
+    $('#layerAdd').disabled = layers.length >= MAX_LAYERS; $('#layerMerge').disabled = cur === 0 || !layers[cur].visible || !layers[cur - 1].visible; $('#layerDel').disabled = layers.length < 2;
     $('#layerUp').disabled = cur >= layers.length - 1; $('#layerDown').disabled = cur === 0;
     lines.style.visibility = st.showLines ? '' : 'hidden';
   }
