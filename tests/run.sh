@@ -7,7 +7,7 @@ BASE=${BASE:-origin/main}; export OUT=${OUT:-$(mktemp -d)}; export OLD=$OUT/old;
 git -C .. archive "$BASE" drawing-studio | tar x -C "$OLD" --strip-components=1 || exit 1
 go(){ timeout 55 node "$@" > "$OUT/$(basename $1 .js)-$2-$3.txt" 2>&1; }
 if [ "$1" = autosave ]; then
-  P=; i=8841; for g in free learn color route blank; do go autosave.js $g $i & P="$P $!"; i=$((i+1)); done; wait $P
+  P=; i=8841; for g in free learn color route honest blank; do go autosave.js $g $i & P="$P $!"; i=$((i+1)); done; wait $P
 else
   for set in "original try skip" "spill parent update"; do P=; for g in $set; do for o in land port; do go butterfly.js $g $o & P="$P $!"; done; done; wait $P; done
 fi

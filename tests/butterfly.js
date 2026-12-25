@@ -66,7 +66,7 @@ if(G==='parent'){
 }
 if(G==='update'){
  await p.click('[data-go=free]');await poly([[100,100],[500,500]]);await saveIt();await p.evaluate(()=>navigator.serviceWorker.ready);await p.close();await open();ok('old version running',await p.evaluate(()=>!document.getElementById('routes')));
- root=NEW;await p.close();await open();await w(1500);await p.close();await open();ok('new version arrives',await p.evaluate(()=>!!document.getElementById('routes')));ok('old cache removed',(await p.evaluate(()=>caches.keys())).join()==='doodle-v4');
+ root=NEW;await p.close();await open();await w(1500);await p.close();await open();ok('new version arrives',await p.evaluate(()=>!!document.getElementById('routes')));ok('old cache removed',(await p.evaluate(()=>caches.keys())).join()==='doodle-v5');
  await p.close();srv.closeAllConnections();srv.close();await cx.setOffline(true);await open();await lesson('learn','butterfly');await pick('try');ok('works offline',await text()==='Draw a long body and a round head.');await p.click('#leave');await p.click('#picker [data-home]');await p.click('[data-go=gallery]');await w(200);ok('old picture still there',await p.locator('.artbtn').count()===1);await p.click('.artbtn');await p.click('#viewEdit');await w(300);ok('old picture opens',await n('drawC')===1080000);
 }
 ok('no console errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,400));process.exit(1)});
