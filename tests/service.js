@@ -109,6 +109,25 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
    if(r.status!==503||half||stuck)worst+=`fail at step ${at}: claim ${r.status}, host sees ${JSON.stringify(p.body)} `}
   ok('store failing at any step of a claim: refused, and never a half-made claim',worst===''&&tried>8,worst||tried);
  }
+ { // the reservation must never run out while the pairing is still usable
+  let worst='';for(let at=0;at<14;at++){const x=mk(),h=await invited(x);let n=0,fired=false;x.store.hook=async()=>{if(n++===at){fired=true;x.store.advance(3)}};
+   const c=await x.call({do:'claim',code:h.code,key:fp()},'2.2.2.2');x.store.hook=null;if(!fired)break;if(c.status!==200)continue;
+   await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token});await x.call({do:'offer',token:h.token,sdp:'v=0 host'});
+   for(let t=0;t<TALK+8;t++){x.store.advance(1);const r=await x.call({do:'claim',code:h.code,key:fp()},'9.9.'+at+'.'+(t%250));if(r.status===200){worst+=`second claim won ${t+1}s later (pause at step ${at}) `;break}}}
+  ok('a slow claim never lets a second device take over an approved pairing',worst==='',worst);
+  // approvals count only for the pair they were given to
+  const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token});await x.call({do:'offer',token:h.token,sdp:'v=0 host'});
+  const claimKey=x.store.keys('duo:inv:').find(k=>k.endsWith(':claim'));x.store.m.get(claimKey).v='f'.repeat(32);x.store.m.set('duo:tok:'+'f'.repeat(32),{v:claimKey.split(':')[2]+'|j',exp:Infinity});
+  const p=await x.call({do:'poll',token:'f'.repeat(32)});ok('were the joiner ever replaced, the old approvals would not count for the new one',p.status===200&&p.body.state==='check'&&!p.body.sdp&&p.body.mine===false&&p.body.theirs===false&&(await x.call({do:'offer',token:'f'.repeat(32),sdp:'v=0 x'})).status===404,JSON.stringify(p.body));
+ }
+ { // a cancel and a store failure in the same claim
+  let worst='',pairs=0;for(let a=0;a<14;a++)for(let b2=a+1;b2<16;b2++){const x=mk(),h=await invited(x);let n=0,did=0;x.store.hook=async()=>{const i=n++;if(i===a){did++;await x.call({do:'cancel',token:h.token},'1.1.1.1')}else if(i===b2){did++;throw new Error('down once')}};
+   await x.call({do:'claim',code:h.code,key:fp()},'2.2.2.2');x.store.hook=null;if(did<2)continue;pairs++;if(x.store.keys('duo:inv:').length||x.store.keys('duo:tok:').length)worst+=`cancel at ${a}, failure at ${b2}: ${x.store.dump()} `}
+  ok('a cancel followed by a store failure in one claim leaves no token behind',worst===''&&pairs>10,worst||pairs);
+  worst='';let tried=0;for(let at=0;at<14;at++){const x=mk();let n=0,fired=false;x.store.hook=async()=>{if(n++===at){fired=true;throw new Error('down once')}};const r=await x.call({do:'invite',commit:sha('a')},'2.2.2.2');x.store.hook=null;if(!fired)break;tried++;
+   if(r.status!==503||x.store.keys('duo:inv:').length||x.store.keys('duo:tok:').length)worst+=`invite failing at ${at}: ${r.status} ${x.store.dump()} `}
+  ok('store failing at any step of an invite: refused, and no invitation nobody holds',worst===''&&tried>4,worst||tried);
+ }
  { // a counter must never be left without an end
   const x=mk();x.store.failNext='MULTI';const r=await x.call({do:'invite',commit:sha('a')},'3.3.3.3');ok('if counting fails, the request is refused',r.status===503);ok('and no counter is left that lasts forever',x.store.forever().length===0,x.store.forever().join());
   for(let i=0;i<8;i++)await invited(x,'3.3.3.3');ok('counters always have an end',x.store.forever().length===0&&x.store.keys('duo:rl:').length>0,x.store.forever().join());

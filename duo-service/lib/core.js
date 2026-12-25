@@ -61,6 +61,9 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
   const codeKey = code => 'duo:code:' + code;
   const get = (id, part) => store.cmd('GET', k(id, part));
   const alive = async id => !!await get(id, 'commit');
+  // an approval is stored as a mark of the claim it was given for, and counts for no other
+  const pairMark = claim => claim ? sha('pair|' + claim).slice(0, 16) : '';
+  const bothApproved = async id => { const [c, a, b] = await Promise.all([get(id, 'claim'), get(id, 'okh'), get(id, 'okj')]); const m = pairMark(c); return !!m && a === m && b === m; };
   const pollKey = token => 'duo:rl:poll:' + sha(salt + '|' + token).slice(0, 24); // never the token itself
   // write one record of a pairing; if the pairing was cancelled meanwhile, take it back. extra: more keys to take back
   async function put(id, part, value, { nx = false, extra = [] } = {}) {
@@ -103,9 +106,14 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
         const code = String(random(4).readUInt32BE() % 1000000).padStart(6, '0');
         // NX: a code that is in use, or still running out, is never handed out twice
         if (await store.cmd('SET', codeKey(code), id, 'NX', 'EX', WAIT) !== 'OK') continue;
-        await store.cmd('SET', k(id, 'commit'), m.commit, 'EX', WAIT);
-        await store.cmd('SET', 'duo:tok:' + token, `${id}|h`, 'EX', WAIT);
-        if (!await put(id, 'htok', token, { extra: ['duo:tok:' + token] })) return NO;
+        try {
+          await store.cmd('SET', k(id, 'commit'), m.commit, 'EX', WAIT);
+          await store.cmd('SET', 'duo:tok:' + token, `${id}|h`, 'EX', WAIT);
+          if (!await put(id, 'htok', token, { extra: ['duo:tok:' + token] })) return NO;
+        } catch { // the store failed halfway: leave no invitation that nobody holds
+          try { await store.cmd('DEL', 'duo:tok:' + token, ...PARTS.map(p => k(id, p))); } catch {}
+          return DOWN;
+        }
         return ok({ code, token, wait: WAIT });
       }
       return BUSY;
@@ -119,12 +127,15 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       if (!commit) return NO;
       const token = random(16).toString('hex');
       // NX: of two claims at the same moment exactly one wins; the other gets the same "no" as a wrong code
-      if (await store.cmd('SET', k(id, 'claim'), token, 'NX', 'EX', TALK) !== 'OK') return NO;
+      // It is reserved for the longest an invitation can live, and shortened only after the pairing itself
+      // has been shortened, so the reservation can never run out while the pairing is still usable.
+      if (await store.cmd('SET', k(id, 'claim'), token, 'NX', 'EX', WAIT) !== 'OK') return NO;
       try {
       // from the claim on, the whole pairing has TALK seconds, however long the invitation had left
       const host = await get(id, 'htok');
       await store.cmd('EXPIRE', codeKey(m.code), TALK);
       await store.cmd('EXPIRE', k(id, 'commit'), TALK);
+      await store.cmd('EXPIRE', k(id, 'claim'), TALK); // after commit, so it ends no earlier
       await store.cmd('EXPIRE', k(id, 'htok'), TALK);
       if (host) await store.cmd('EXPIRE', 'duo:tok:' + host, TALK);
       await store.cmd('SET', k(id, 'keyj'), m.key, 'EX', TALK);
@@ -134,6 +145,7 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       } catch {
         // The store failed after the claim was reserved. A half-made claim would block everyone for two
         // minutes with nobody holding its token, so the whole pairing is taken down; the host invites again.
+        try { await store.cmd('DEL', 'duo:tok:' + token, pollKey(token)); } catch {} // wipe may no longer find it
         try { await wipe(id); } catch {}
         return DOWN;
       }
@@ -150,14 +162,15 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       if (!me) return NO;
       const { id, role } = me;
       if (!await get(id, 'reveal')) return NO; // nothing to approve before both keys are known
-      if (!await put(id, role === 'h' ? 'okh' : 'okj', '1')) return NO;
+      const mark = pairMark(await get(id, 'claim'));
+      if (!mark || !await put(id, role === 'h' ? 'okh' : 'okj', mark)) return NO;
       return ok();
     },
     async offer(m, src, me) {
       if (!me || typeof m.sdp !== 'string' || !m.sdp || m.sdp.length > LIMITS.sdp) return NO;
       const { id, role } = me;
       // connection details are taken in only once both adults have approved this exact pair
-      if (!await get(id, 'okh') || !await get(id, 'okj')) return NO;
+      if (!await bothApproved(id)) return NO;
       if (!await put(id, role === 'h' ? 'sdph' : 'sdpj', m.sdp, { nx: true })) return NO;
       return ok();
     },
@@ -189,9 +202,10 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       if (reveal) {
         out.state = 'check';
         if (!host) { const [key, nonce] = reveal.split('|'); out.key = key; out.nonce = nonce; }
-        out.mine = !!(host ? okh : okj); out.theirs = !!(host ? okj : okh);
+        const mark = pairMark(claim);
+        out.mine = (host ? okh : okj) === mark; out.theirs = (host ? okj : okh) === mark;
       }
-      if (okh && okj) {
+      if (claim && okh === pairMark(claim) && okj === pairMark(claim)) {
         out.state = 'approved';
         const theirs = host ? sdpj : sdph;
         if (theirs) { out.state = 'ready'; out.sdp = theirs; } // can be fetched again until this side says "done"
