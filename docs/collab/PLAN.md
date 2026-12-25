@@ -6,7 +6,7 @@ Approved by the owner on 2026-12-24. The full brief, with the build notes and "D
 |---|---|---|---|
 | 1 | "Let me try" on Butterfly | She draws a wing herself and invents a butterfly nobody else has | Merged. Waiting for the owner to watch it used on the tablet |
 | 2 | Trustworthy Save, one unfinished picture | She can stop halfway and come back | Merged |
-| 3 | Bucket and saved picture agree | Ears, rainbow bands and stripes take their own colors, and the saved picture matches the screen | In review |
+| 3 | Bucket and saved picture agree | Ears, rainbow bands and stripes take their own colors, and the saved picture matches the screen | Merged |
 | 4 | Two cat poses | A familiar cat can look sleepy or ready to spring | Not started |
 | 5 | Moonlit garden scene | She makes a picture with a story | Not started |
 | 6 | Progress through her own pictures | She sees earlier attempts and tries a new idea | Not started |

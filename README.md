@@ -1,5 +1,11 @@
 # Kids Apps
 
+**Open Doodle Studio: https://abdulrahmanibrahim2101.github.io/kids-apps/drawing-studio/**
+
+To put it on the tablet: open that link in Chrome, tap the three dots, then **Add to Home screen** (or **Install app**). It then opens full screen and works without internet. Updates arrive on their own when it is opened with internet.
+
+What is done and what is next: [docs/collab/PLAN.md](docs/collab/PLAN.md). Work waiting for the owner is under **Pull requests**.
+
 Home-made apps for the tablet: no ads, no paywalls, no links out, no tracking.
 Each app is a small web app (HTML + JavaScript) in its own folder. Once it's on the
 tablet, it works offline and opens full screen like a normal app.
