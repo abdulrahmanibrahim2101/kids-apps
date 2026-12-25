@@ -16,8 +16,8 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. The fir
 ## Who does what
 
 - **Owner:** approves the plan, settles disagreements, and is the only one who merges.
-- **Astra (ChatGPT/Codex), orchestrator and reviewer:** breaks the goal into milestones and reviews pull requests. Does not push code or merge.
-- **Claude, builder:** builds one milestone per pull request, tests it, and answers the review. Does not merge.
+- **Claude, orchestrator and builder:** decides the order of work inside the approved plan, builds one milestone per pull request, tests it, answers the review, and keeps the owner informed. May hand parts of the work to helper agents, and checks what they produce. Does not merge.
+- **Codex (ChatGPT), outside reviewer:** reviews pull requests. Does not push code or merge. Astra wrote the brief for the current plan (issue #2), and the owner can ask Astra for a full review at any time.
 
 The agreed plan is in `docs/collab/PLAN.md` once the owner approves it. Work outside it needs the owner's yes. After three review rounds on one milestone, the owner decides.
 
