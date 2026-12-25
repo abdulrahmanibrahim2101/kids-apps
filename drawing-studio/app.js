@@ -611,16 +611,20 @@ function updateStepBar() {
   $('#stepsBar').classList.toggle('finished', st.done);
 }
 function setStep(i) {
+  const had = outlineUpto();
   st.step = i; st.done = false; barrierKey = '';
   Object.assign(st, { visit: st.visit + 1, tries: 0, looked: false, tip: '' });
   $('#undo').classList.remove('nudge');
   updateStepBar(); drawDots(); startStepAnim(); speak(stepText());
-  if (st.dirty) keepDraftSoon();
+  if (outlineUpto() !== had) touched(); // outlines joined or left the picture: that is a change to keep
+  else if (st.dirty) keepDraftSoon();
 }
 function showFinished() {
+  const had = outlineUpto();
   st.done = true; barrierKey = ''; anim = null; cancelAnimationFrame(raf);
   st.looked = false; st.tip = ''; $('#undo').classList.remove('nudge');
   drawGuide(); drawDots(); updateStepBar(); selectTool('fill');
+  if (outlineUpto() !== had) touched();
 }
 function finish() {
   showFinished();
