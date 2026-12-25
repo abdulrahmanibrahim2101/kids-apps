@@ -8,10 +8,11 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. They mu
 - `drawing-studio/lessons.js`: all lesson content, as SVG paths on a 1000 x 750 sheet. Each lesson is also a coloring page.
 - `drawing-studio/app.js`: screens, drawing, paint bucket, guided steps, gallery, grown-ups area.
 - `drawing-studio/duo.js`: the Duo core: what a drawing message is, which are accepted, and how two sheets reach the same picture. No network code. The app does not load it yet.
+- `drawing-studio/atelier.html`, `atelier.css`, `atelier.js`: the Atelier, a prototype painting studio for older children and grown-ups (pigment mixing, wet and dry paint, thick paint, painting inside outlines). The child's app does not link to it yet, and it is not in the offline cache. It saves into the same `art` store in the same form.
 - `drawing-studio/sw.js`: offline support. It serves saved copies first, and only fetches new ones when `VERSION` changes.
 - Pictures are kept in IndexedDB (`doodle-studio`, store `art`), settings in localStorage (`doodle.settings`). The unfinished picture is kept apart from them, in IndexedDB `doodle-draft`. All of it exists only on the tablet.
 - Run it: `python3 -m http.server 8000`, then open `http://localhost:8000/drawing-studio/`
-- Test it: `tests/run.sh butterfly`, `tests/run.sh autosave` and `tests/run.sh leaks` drive the app in a browser at 1280 x 800 and 800 x 1280 (needs Node and Playwright). `tests/run.sh phone` checks six phone screen sizes, upright and sideways. `tests/run.sh duo` checks the Duo core on a two-sheet test bench with no network. `tests/run.sh service` checks the pairing service against a pretend store. Add checks there for new work, and still look at the screens yourself. `tests/` is not part of the app or its offline files.
+- Test it: `tests/run.sh butterfly`, `tests/run.sh autosave` and `tests/run.sh leaks` drive the app in a browser at 1280 x 800 and 800 x 1280 (needs Node and Playwright). `tests/run.sh phone` checks six phone screen sizes, upright and sideways. `tests/run.sh duo` checks the Duo core on a two-sheet test bench with no network. `tests/run.sh service` checks the pairing service against a pretend store. `tests/run.sh atelier` checks the Atelier's paint. Add checks there for new work, and still look at the screens yourself. `tests/` is not part of the app or its offline files.
 - It goes live when: anything reaches `main`. GitHub Pages publishes it within minutes, straight to the child's tablet.
 
 ## Who does what
