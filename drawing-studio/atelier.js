@@ -67,7 +67,7 @@
   const PAPER = hexLin('#f4efe2');
   { // a woven canvas texture with a little irregularity, made once
     let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
-    const gw = 151, gh = 113, g = new Float32Array(gw * gh); for (let i = 0; i < g.length; i++) g[i] = rnd();
+    const gw = (W >> 3) + 2, gh = (H >> 3) + 2, g = new Float32Array(gw * gh); for (let i = 0; i < g.length; i++) g[i] = rnd();
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const fx = x / 8, fy = y / 8, x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0;
       const n = (g[y0 * gw + x0] * (1 - tx) + g[y0 * gw + x0 + 1] * tx) * (1 - ty) + (g[(y0 + 1) * gw + x0] * (1 - tx) + g[(y0 + 1) * gw + x0 + 1] * tx) * ty;
@@ -86,14 +86,15 @@
   const LX = -0.50, LY = -0.62, HZ = 0.92, HX = LX * 0.42, HY = LY * 0.42;
   function render() {
     if (!dirty) return;
-    const x0 = Math.max(1, dirty[0] - 2), y0 = Math.max(1, dirty[1] - 2), x1 = Math.min(W - 2, dirty[2] + 2), y1 = Math.min(H - 2, dirty[3] + 2);
+    const x0 = Math.max(0, dirty[0] - 2), y0 = Math.max(0, dirty[1] - 2), x1 = Math.min(W - 1, dirty[2] + 2), y1 = Math.min(H - 1, dirty[3] + 2);
     dirty = null;
     if (x1 < x0 || y1 < y0) return;
     for (let y = y0; y <= y1; y++) for (let x = x0, i = y * W + x; x <= x1; x++, i++) {
       const a = wamt[i], d = dcov[i], c = a + (1 - a) * d, w = wet[i] * a, tex = grain[i];
       // thickness of the paint, plus the weave of the canvas where paint is thin
       const lift = 0.05 * (1 - 0.7 * c);
-      const hl = hgt[i - 1] + grain[i - 1] * lift, hr = hgt[i + 1] + grain[i + 1] * lift, hu = hgt[i - W] + grain[i - W] * lift, hd = hgt[i + W] + grain[i + W] * lift;
+      const il = x > 0 ? i - 1 : i, ir = x < W - 1 ? i + 1 : i, iu = y > 0 ? i - W : i, id = y < H - 1 ? i + W : i; // at the edge of the sheet a spot stands in for its missing neighbour
+      const hl = hgt[il] + grain[il] * lift, hr = hgt[ir] + grain[ir] * lift, hu = hgt[iu] + grain[iu] * lift, hd = hgt[id] + grain[id] * lift;
       const gx = (hl - hr) * 2.0, gy = (hu - hd) * 2.0;
       let shade = 1 + (gx * LX + gy * LY); shade = shade < .55 ? .55 : shade > 1.45 ? 1.45 : shade;
       const inv = 1 / Math.sqrt(gx * gx + gy * gy + 1), nh = (gx * HX + gy * HY + HZ) * inv;
@@ -125,6 +126,9 @@
   const st = { brush: 'oil', color: hexLin('#2a3fb0'), size: 34, paint: .8, water: .8, inside: true, drying: 'slow', picking: false, page: '' };
   const streak = new Float32Array(32);
   let paintC = [0, 0, 0], load = 1, masked = false, undoNow = null, last = null, lastAngle = 0, carry = 0;
+  // rev counts every change to the painting, Undo included. The painting is unsaved while rev differs from savedRev.
+  let rev = 0, savedRev = 0, strokes = 0, dried = 0, dryLog = 0;
+  const unsaved = () => rev !== savedRev;
 
   /* undo: before a stroke changes a 100 x 100 tile for the first time, the tile is kept */
   const TILE = 100, TW = Math.ceil(W / TILE), undo = [];
@@ -136,11 +140,15 @@
   }
   function undoLast() {
     const tiles = undo.pop(); if (!tiles) return;
+    // The sheet has gone on drying since this stroke was made. What comes back must be as dry as the paint
+    // around it, or one stripe would end up half wet and half dry.
+    const fade = Math.exp(dryLog - tiles.dryLog), all = tiles.dried !== dried;
     for (const t of tiles.values()) {
       LAYERS.forEach(([arr, n], li) => { for (let y = 0; y < t.h; y++) arr.set(t.data[li].subarray(y * t.w * n, (y + 1) * t.w * n), ((t.y0 + y) * W + t.x0) * n); });
+      if (all || fade < 1) for (let y = t.y0; y < t.y0 + t.h; y++) for (let i = y * W + t.x0, e = i + t.w; i < e; i++) { if (all || wet[i] * fade < .05) { if (wet[i] > 0 || wamt[i] > 0) settle(i); } else wet[i] *= fade; }
       touch(t.x0, t.y0, t.x0 + t.w, t.y0 + t.h);
     }
-    $('#undo').disabled = !undo.length;
+    rev++; $('#undo').disabled = !undo.length;
   }
 
   /* one touch of the brush at (cx, cy) */
@@ -168,11 +176,15 @@
       const j = i * 3, wa = wamt[i], w = wet[i], a = Math.min(1, m * flow);
       if (wa > .02 && w > .02) { const k = m * w * wa; pr += wcol[j] * k; pg += wcol[j + 1] * k; pb += wcol[j + 2] * k; pw += k; }
       if (B.kind === 'erase') { wamt[i] = wa * (1 - a); dcov[i] *= 1 - a; hgt[i] *= 1 - a; continue; }
-      if (B.kind === 'blend') { // stirs the wet coat only; dry paint does not move
-        if (wa > .02 && w > .02) { mixWithBrush(wcol[j], wcol[j + 1], wcol[j + 2], a * w); wcol[j] = out3[0]; wcol[j + 1] = out3[1]; wcol[j + 2] = out3[2]; hgt[i] *= 1 - 0.3 * a * w; }
+      if (B.kind === 'blend') { // stirs the wet coat only; dry paint does not move. Its first touch only picks paint up: it brings no color of its own
+        if (carry && wa > .02 && w > .02) { mixWithBrush(wcol[j], wcol[j + 1], wcol[j + 2], a * w); wcol[j] = out3[0]; wcol[j + 1] = out3[1]; wcol[j + 2] = out3[2]; hgt[i] *= 1 - 0.3 * a * w; }
         continue;
       }
       if (B.kind === 'glaze') { // thin, see-through color that stains the dry coat; fresh washes run into each other
+        if (wa > .02) { // over wet body color the wash runs into it, on top, where it can be seen
+          mixWithBrush(wcol[j], wcol[j + 1], wcol[j + 2], a * 1.6 > 1 ? 1 : a * 1.6); wcol[j] = out3[0]; wcol[j + 1] = out3[1]; wcol[j + 2] = out3[2];
+          continue;
+        }
         const d = dcov[i];
         if (d < .02) { dcol[j] = br; dcol[j + 1] = bg; dcol[j + 2] = bb; }
         else if (w > .05 && wa < .02) { mixWithBrush(dcol[j], dcol[j + 1], dcol[j + 2], a * 1.6 > 1 ? 1 : a * 1.6); dcol[j] = out3[0]; dcol[j + 1] = out3[1]; dcol[j + 2] = out3[2]; }
@@ -182,7 +194,12 @@
         if (wa < .02) wet[i] = Math.min(1, w + wetness * a * 3);
         continue;
       }
-      if (B.kind === 'dry') { // chalk and ink mark the dry coat directly and cover what is there
+      if (B.kind === 'dry') { // chalk and ink cover what is there. On dry paint they stay put; on wet paint they sit in the wet coat, on top
+        if (wa > .02) {
+          wcol[j] += (br - wcol[j]) * a; wcol[j + 1] += (bg - wcol[j + 1]) * a; wcol[j + 2] += (bb - wcol[j + 2]) * a;
+          wamt[i] = wa + (1 - wa) * a; hgt[i] = Math.min(3, hgt[i] + a * B.thick * 0.2);
+          continue;
+        }
         const d = dcov[i];
         if (d < .02) { dcol[j] = br; dcol[j + 1] = bg; dcol[j + 2] = bb; } else { dcol[j] += (br - dcol[j]) * a; dcol[j + 1] += (bg - dcol[j + 1]) * a; dcol[j + 2] += (bb - dcol[j + 2]) * a; }
         dcov[i] = d + (1 - d) * a; hgt[i] = Math.min(3, hgt[i] + a * B.thick * 0.2);
@@ -261,7 +278,8 @@
     active = e.pointerId; try { stage.setPointerCapture(e.pointerId); } catch {}
     undoNow = new Map(); last = null; load = 1; carry = 0;
     paintC = st.color.slice();
-    for (let i = 0; i < 32; i++) streak[i] = 0.25 + 0.75 * Math.random();
+    strokes++; let seed = (strokes * 2654435761) >>> 0; // each stroke has its own bristles, the same on every run
+    for (let i = 0; i < 32; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; streak[i] = 0.25 + 0.75 * seed / 4294967296; }
     masked = st.inside && !!st.page && findRegion(Math.max(0, Math.min(W - 1, p.x | 0)), Math.max(0, Math.min(H - 1, p.y | 0)));
     stroke(p.x, p.y, p.p);
   });
@@ -273,14 +291,14 @@
   const lift = e => {
     if (e.pointerId !== active) return;
     active = null;
-    if (undoNow && undoNow.size) { undo.push(undoNow); if (undo.length > 12) undo.shift(); $('#undo').disabled = false; }
-    undoNow = null; changed = true;
+    if (undoNow && undoNow.size) { undoNow.dried = dried; undoNow.dryLog = dryLog; undo.push(undoNow); if (undo.length > 12) undo.shift(); $('#undo').disabled = false; rev++; }
+    undoNow = null;
   };
   stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel', lift);
   stage.addEventListener('contextmenu', e => e.preventDefault());
 
   /* ---------- drying ---------- */
-  let anyWet = false, changed = false;
+  let anyWet = false;
   // a wet coat that has dried joins the dry coat underneath, and from then on is only ever covered
   function settle(i) {
     const a = wamt[i]; if (a > 0) { const j = i * 3, d = dcov[i], c = a + (1 - a) * d; if (c > 0) { const k = a / c; dcol[j] += (wcol[j] - dcol[j]) * k; dcol[j + 1] += (wcol[j + 1] - dcol[j + 1]) * k; dcol[j + 2] += (wcol[j + 2] - dcol[j + 2]) * k; } dcov[i] = c; wamt[i] = 0; }
@@ -290,10 +308,11 @@
     if (st.drying === 'wet' || active !== null) return;
     const k = st.drying === 'fast' ? 0.80 : 0.955; let some = false;
     for (let i = 0; i < N; i++) { const w = wet[i]; if (w > 0) { if (w < .05) settle(i); else wet[i] = w * k; some = true; } }
+    if (some) dryLog += Math.log(k);
     if (some || anyWet) touch(0, 0, W - 1, H - 1);
     anyWet = some;
   }, 1500);
-  function dryAll() { for (let i = 0; i < N; i++) if (wet[i] > 0 || wamt[i] > 0) settle(i); touch(0, 0, W - 1, H - 1); }
+  function dryAll() { for (let i = 0; i < N; i++) if (wet[i] > 0 || wamt[i] > 0) settle(i); dried++; touch(0, 0, W - 1, H - 1); }
 
   /* ---------- coloring pages ---------- */
   const LESSONS = (window.DOODLE_LESSONS || []);
@@ -330,7 +349,7 @@
   $('#brushes').innerHTML = Object.entries(BRUSHES).map(([id, b]) => `<button class="brush" data-id="${id}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#b-${id}"/></svg><span>${b.name}</span></button>`).join('');
   function setBrush(id) { st.brush = id; document.querySelectorAll('.brush').forEach(b => b.classList.toggle('sel', b.dataset.id === id)); const B = BRUSHES[id]; $('#waterRow').hidden = !B.wet; $('#paintRow').hidden = B.kind === 'blend'; }
   document.querySelectorAll('.brush').forEach(b => b.addEventListener('click', () => setBrush(b.dataset.id)));
-  for (const k of ['size', 'paint', 'water']) $('#' + k).addEventListener('input', e => { st[k] = k === 'size' ? +e.target.value : e.target.value / 100; });
+  for (const [id, k] of [['size', 'size'], ['amount', 'paint'], ['water', 'water']]) $('#' + id).addEventListener('input', e => { st[k] = k === 'size' ? +e.target.value : e.target.value / 100; });
   $('#inside').addEventListener('change', e => { st.inside = e.target.checked; });
   $('#drying').addEventListener('change', e => { st.drying = e.target.value; });
   $('#page').innerHTML = '<option value="">Blank canvas</option>' + LESSONS.map(l => `<option value="${l.id}">${l.title}</option>`).join('');
@@ -338,25 +357,43 @@
   $('#undo').addEventListener('click', undoLast);
   $('#dry').addEventListener('click', dryAll);
   $('#clear').addEventListener('click', () => {
-    if (changed && !confirm('Start a fresh canvas? This painting will be wiped.')) return;
-    for (const [arr] of LAYERS) arr.fill(0); undo.length = 0; $('#undo').disabled = true; changed = false; touch(0, 0, W - 1, H - 1);
+    if (unsaved() && !confirm('Start a fresh canvas? This painting has changes that are not saved.')) return;
+    for (const [arr] of LAYERS) arr.fill(0); undo.length = 0; $('#undo').disabled = true; rev++; savedRev = rev; touch(0, 0, W - 1, H - 1);
   });
+
+  // leaving with unsaved work asks first
+  document.querySelector('.back').addEventListener('click', e => { if (unsaved() && !confirm('Leave the Atelier? This painting has changes that are not saved.')) e.preventDefault(); });
+  window.addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ---------- save into My Pictures, in the same form the rest of the app uses ---------- */
   function say(t) { const e = $('#note'); e.textContent = t; e.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { e.hidden = true; }, 2600); }
+  // A picture is only ever added, never written over another: if its number is taken, the next one is tried.
+  function addArt(db, rec, tries = 50) {
+    return new Promise((res, rej) => {
+      const tx = db.transaction('art', 'readwrite'), rq = tx.objectStore('art').add(rec);
+      let taken = false;
+      rq.onerror = e => { if (rq.error && rq.error.name === 'ConstraintError') { taken = true; e.preventDefault(); e.stopPropagation(); } };
+      tx.oncomplete = () => { if (!taken) res(); else if (tries > 1) addArt(db, { ...rec, id: rec.id + 1 }, tries - 1).then(res, rej); else rej(new Error('no free number')); };
+      tx.onerror = tx.onabort = () => rej(tx.error);
+    });
+  }
+  let saving = false;
   $('#save').addEventListener('click', async () => {
+    if (saving) return; saving = true;
+    const at = rev; // what is saved is the painting as it is now; strokes made while saving stay unsaved
     touch(0, 0, W - 1, H - 1); render();
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(view, 0, 0); x.drawImage(lines, 0, 0);
     const t = document.createElement('canvas'); t.width = 360; t.height = 270; t.getContext('2d').drawImage(c, 0, 0, 360, 270);
     try {
       const blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!blob) throw 0;
       const db = await new Promise((res, rej) => { const r = indexedDB.open('doodle-studio', 1); r.onupgradeneeded = () => r.result.createObjectStore('art', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-      await new Promise((res, rej) => { const tx = db.transaction('art', 'readwrite'); tx.objectStore('art').put({ id: Date.now(), title: 'Painting', blob, thumb: t.toDataURL('image/jpeg', 0.8) }); tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
-      db.close(); changed = false; say('Saved in My Pictures');
+      try { await addArt(db, { id: Date.now(), title: 'Painting', blob, thumb: t.toDataURL('image/jpeg', 0.8) }); } finally { db.close(); }
+      savedRev = at; say('Saved in My Pictures');
     } catch { say('This could not be saved yet. Your painting is still here.'); }
+    saving = false;
   });
 
   setBrush('oil'); setColor(hexLin('#2a3fb0'), 'Ultramarine'); setPage(''); touch(0, 0, W - 1, H - 1);
   // for the tests: paint without a hand
-  window.ATELIER = { st, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
+  window.ATELIER = { st, unsaved, sound: () => { for (const [arr] of LAYERS) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
 })();

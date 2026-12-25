@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page>
+// Usage: node atelier.js <paint|page|keep>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -8,7 +8,7 @@ const srv=http.createServer((q,r)=>{let f=path.join(NEW,q.url.split('?')[0]);if(
 const b=await chromium.launch();const cx=await b.newContext({viewport:{width:1280,height:800},serviceWorkers:'block'});const errs=[],reqs=[];
 const p=await cx.newPage();p.setDefaultTimeout(8000);p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&errs.push(m.text()));p.on('request',q=>reqs.push(q.url()));
 await p.goto(U+'atelier.html');await p.waitForTimeout(300);
-const A=(f,a)=>p.evaluate(f,a),brush=id=>A(id=>ATELIER.setBrush(id),id),color=h=>A(h=>ATELIER.setColor(ATELIER.hexLin(h),''),h),size=v=>A(v=>{ATELIER.st.size=v},v),at=(x,y)=>A(([x,y])=>ATELIER.sample(x,y),[x,y]);
+const A=(f,a)=>p.evaluate(f,a),brush=id=>A(id=>ATELIER.setBrush(id),id),color=h=>A(h=>ATELIER.setColor(ATELIER.hexLin(h),''),h),size=v=>A(v=>{ATELIER.st.size=v},v),at=(x,y)=>A(([x,y])=>ATELIER.sample(x,y),[x,y]).catch(e=>{throw new Error('sample '+x+','+y+': '+e.message.slice(0,80))});
 const line=async(pts,steps=10)=>{const q=await p.locator('#stage').boundingBox(),m=([x,y])=>[q.x+x*q.width/1200,q.y+y*q.height/900];await p.mouse.move(...m(pts[0]));await p.mouse.down();for(const t of pts.slice(1))await p.mouse.move(...m(t),{steps});await p.mouse.up()};
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const band=async(y,c,x0=150,x1=650)=>{await color(c);for(let k=-30;k<=30;k+=30)await line([[x0,y+k],[x1,y+k]])};
@@ -23,12 +23,27 @@ if(G==='paint'){
  await brush('oil');await size(60);await band(200,'#f6b915');let y0=await at(400,200);ok('fresh oil paint is wet and stands up from the canvas',y0.wetCoat>.8&&y0.wet>.5&&y0.thick>.05,JSON.stringify(y0));
  await color('#2a3fb0');await size(50);await line([[200,200],[600,200]]);let s=await at(420,200),c=rgb(s.color);ok('blue drawn through wet yellow turns green',c[1]>c[0]&&c[1]>c[2],s.color);
  // wet over dry
- await size(60);await band(450,'#f6b915');await A(()=>ATELIER.dryAll());y0=await at(400,450);ok('"Dry" leaves no wet paint',y0.wetCoat===0&&y0.wet===0&&y0.cover>.9,JSON.stringify(y0));
+ await size(60);await band(450,'#f6b915');const wetCover=(await at(400,450)).cover;await A(()=>ATELIER.dryAll());y0=await at(400,450);ok('"Dry" leaves no wet paint and loses none',y0.wetCoat===0&&y0.wet===0&&Math.abs(y0.cover-wetCover)<1e-6&&wetCover>.5,JSON.stringify([wetCover,y0]));
  await color('#2a3fb0');await size(50);await line([[200,450],[600,450]]);s=await at(420,450);c=rgb(s.color);ok('the same blue over dry yellow stays blue',c[2]>c[0]+40&&c[2]>c[1]+30,s.color);
  // the blender moves wet paint and leaves dry paint alone
  const dryBefore=(await at(400,480)).color;await brush('blend');await size(70);await line([[200,480],[600,480],[200,485]]);ok('the blender does not disturb dry paint',(await at(400,480)).color===dryBefore);
  await brush('oil');await size(60);await band(700,'#d9261c',150,400);await band(700,'#f7f4ea',400,650);const edge=(await at(400,700)).color;await brush('blend');await size(80);for(let i=0;i<3;i++)await line([[250,700],[550,700],[250,705]]);
  s=await at(400,700);c=rgb(s.color);ok('the blender mixes wet neighbours into each other',c[0]>200&&c[1]>80&&c[1]<215&&s.color!==edge,edge+' -> '+s.color);
+ // the blender brings no color of its own
+ await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');await brush('oil');await size(60);await band(200,'#f6b915');const plain=(await at(400,200)).color;await color('#2a3fb0');await brush('blend');await size(70);
+ {const q=await p.locator('#stage').boundingBox();await p.mouse.click(q.x+400*q.width/1200,q.y+200*q.height/900)}ok('a blender tap on plain wet yellow, with blue selected, leaves it yellow',(await at(400,200)).color===plain,plain+' -> '+(await at(400,200)).color);
+ await line([[250,200],[550,200],[250,205]]);c=rgb((await at(400,200)).color);ok('and so does a blender stroke',c[0]>200&&c[1]>150&&c[2]<90,c.join());
+ // marks made on top of wet paint are seen, and stay after drying
+ await brush('ink');await size(40);await color('#17151a');await line([[250,200],[550,200]]);c=rgb((await at(400,200)).color);ok('ink over wet oil paint is seen',Math.max(...c)<70,c.join());await A(()=>ATELIER.dryAll());c=rgb((await at(400,200)).color);ok('and is still there when the paint has dried',Math.max(...c)<70,c.join());
+ await brush('oil');await size(60);await band(450,'#f7f4ea');const white=rgb((await at(400,450)).color);await brush('water');await size(80);await color('#2a3fb0');for(let k=0;k<3;k++)await line([[250,450],[550,450]]);c=rgb((await at(400,450)).color);ok('watercolor over wet oil paint is seen',c[2]>c[0]+25&&c[0]<white[0]-25,white.join()+' -> '+c.join());
+ await brush('oil');await band(700,'#f7f4ea');await brush('pastel');await size(60);await color('#a3162e');await line([[250,700],[550,700]]);c=rgb((await at(400,700)).color);ok('pastel over wet oil paint is seen',c[0]>c[1]+40,c.join());
+ // the Paint slider
+ await p.evaluate(()=>{const e=document.getElementById('amount');e.value=20;e.dispatchEvent(new Event('input',{bubbles:true}))});ok('the Paint slider sets how much paint the brush carries',Math.abs(await A(()=>ATELIER.st.paint)-.2)<1e-9);
+ await brush('oil');await size(60);await color('#1f8a6a');await line([[750,820],[1100,820]]);const thin=(await at(920,820)).thick;await p.evaluate(()=>{const e=document.getElementById('amount');e.value=100;e.dispatchEvent(new Event('input',{bubbles:true}))});await line([[750,880],[1100,880]]);const thickv=(await at(920,880)).thick;ok('less paint leaves a thinner coat',thin>0&&thickv>thin*2,JSON.stringify([thin,thickv]));
+ await p.evaluate(()=>{const e=document.getElementById('amount');e.value=80;e.dispatchEvent(new Event('input',{bubbles:true}))});
+ await size(120);await line([[20,20],[1180,20],[1180,880],[20,880],[20,20]]);await line([[-40,450],[1240,450]]);ok('painting along and across every edge of the sheet leaves only sound numbers',await A(()=>ATELIER.sound()));
+ ok('every id on the page is used once',await A(()=>{const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return ids.length===new Set(ids).size}));
+ await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');
  // other tools
  await brush('water');await size(90);await color('#2f86c9');await line([[750,150],[1100,150]]);s=await at(920,150);ok('watercolor is thin, see-through and flat',s.cover>.05&&s.cover<.7&&s.thick===0&&s.wetCoat===0,JSON.stringify(s));
  await brush('pastel');await size(60);await color('#a3162e');await line([[750,300],[1100,300]]);const covers=[];for(let x=800;x<=1050;x+=5)covers.push((await at(x,300)).cover);ok('pastel catches on the weave of the canvas',Math.max(...covers)>.5&&Math.min(...covers)<.35,covers.map(v=>v.toFixed(1)).join(' '));
@@ -36,6 +51,7 @@ if(G==='paint'){
  // undo
  await brush('oil');await color('#17151a');const clean=(await at(920,700)).cover;await line([[750,700],[1100,700]]);ok('a stroke lands',(await at(920,700)).cover>.8);await p.click('#undo');ok('Undo takes the last stroke back',(await at(920,700)).cover===clean);
  // picking a mixed color up
+ await brush('oil');await size(60);await band(200,'#f6b915');await color('#2a3fb0');await size(50);await line([[200,200],[600,200]]);
  await p.click('#pick');{const q=await p.locator('#stage').boundingBox();await p.mouse.click(q.x+420*q.width/1200,q.y+200*q.height/900)}const picked=await A(()=>ATELIER.linHex(ATELIER.st.color));c=rgb(picked);ok('Pick takes the mixed green off the canvas',c[1]>c[0]&&c[1]>c[2],picked);
  // the lighting: a ridge of paint is brighter on the side facing the light than on the other
  await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');await brush('knife');await size(90);await color('#c98f2b');await line([[300,400],[900,400]]);await A(()=>ATELIER.dryAll());await p.waitForTimeout(200);
@@ -61,5 +77,32 @@ if(G==='page'){
  for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.goto(U+'atelier.html');await p.waitForTimeout(300);const r=await A(()=>{const s=document.getElementById('stage').getBoundingClientRect(),cut=[];for(const e of document.querySelectorAll('.top button,.top a,.brush')){const q=e.getBoundingClientRect();if(q.width&&(q.right>innerWidth+1||q.bottom>innerHeight+1||q.left<-1||q.top<-1)){let a=e.parentElement,sc=false;for(;a&&a!==document.body;a=a.parentElement)if(/auto|scroll/.test(getComputedStyle(a).overflowX+getComputedStyle(a).overflowY))sc=true;if(!sc)cut.push(e.id||e.className)}}return{cut,fit:s.left>=0&&s.top>=0&&s.right<=innerWidth+1&&s.bottom<=innerHeight+1,ratio:s.width/s.height,share:s.width*s.height/(innerWidth*innerHeight),side:document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: the canvas is whole and 4 by 3, nothing is cut off`,r.fit&&Math.abs(r.ratio-4/3)<.02&&!r.cut.length&&!r.side&&r.share>.2,JSON.stringify(r));await p.screenshot({path:`${T}/atelier-${w}x${h}.png`})}
  ok('the Atelier fetches nothing from anywhere but the app itself, not even a font',own.every(u=>u.startsWith(U)||u.startsWith('data:')||u.startsWith('blob:')),own.filter(u=>!u.startsWith(U)).join());
  const app=fs.readFileSync(path.join(NEW,'index.html'),'utf8')+fs.readFileSync(path.join(NEW,'app.js'),'utf8');ok('the app she uses does not link to the prototype',!/atelier/i.test(app));
+}
+if(G==='keep'){
+ const asks=[];let answer=false;p.on('dialog',d=>{asks.push(d.message());answer?d.accept():d.dismiss()});
+ const arts=()=>A(()=>new Promise(res=>{const q=indexedDB.open('doodle-studio',1);q.onupgradeneeded=()=>q.result.createObjectStore('art',{keyPath:'id'});q.onsuccess=()=>{const g=q.result.transaction('art').objectStore('art').getAll();g.onsuccess=()=>{q.result.close();res(g.result.map(a=>({id:a.id,title:a.title})))}}}));
+ const save=async()=>{await p.click('#save');await p.waitForFunction(()=>!document.getElementById('note').hidden,null,{timeout:15000});const t=await p.textContent('#note');await p.evaluate(()=>{document.getElementById('note').hidden=true});return t};
+ await brush('oil');await size(60);await color('#2a3fb0');
+ // leaving and starting over
+ await line([[200,200],[500,200]]);await p.click('.back');await p.waitForTimeout(300);ok('Back with unsaved paint asks first, and staying keeps the painting',asks.length===1&&/not saved/.test(asks[0])&&/atelier\.html/.test(p.url())&&(await at(350,200)).cover>.5,asks.join('|')+' '+p.url());
+ await p.click('#clear');ok('New with unsaved paint asks first too',asks.length===2&&(await at(350,200)).cover>.5);
+ ok('saving works',await save()==='Saved in My Pictures'&&!await A(()=>ATELIER.unsaved()));await p.click('#clear');ok('after saving, New does not ask',asks.length===2&&(await at(350,200)).cover===0);
+ await line([[200,200],[500,200]]);await line([[200,300],[500,300]]);await save();await p.click('#undo');ok('Undo after saving makes the painting unsaved again',await A(()=>ATELIER.unsaved()));await p.click('#clear');ok('so New asks, and the changed painting stays',asks.length===3&&(await at(350,200)).cover>.5&&(await at(350,300)).cover===0);
+ // a stroke made while a save is still running
+ await save();await p.evaluate(()=>{const t=HTMLCanvasElement.prototype.toBlob;window.__slow=true;HTMLCanvasElement.prototype.toBlob=function(cb,...a){const go=()=>t.call(this,cb,...a);window.__slow?setTimeout(go,1200):go()}});
+ await line([[200,500],[500,500]]);await p.click('#save');await p.waitForTimeout(200);await line([[200,600],[500,600]]);await p.waitForFunction(()=>!document.getElementById('note').hidden,null,{timeout:15000});await p.evaluate(()=>{window.__slow=false;document.getElementById('note').hidden=true});
+ ok('a stroke made while saving is still counted as unsaved',await A(()=>ATELIER.unsaved()));await p.click('#clear');ok('so New asks before wiping it',asks.length===4&&(await at(350,600)).cover>.5);
+ ok('a failed save says so and keeps the painting',await (async()=>{await p.evaluate(()=>{window.__open=indexedDB.open;IDBFactory.prototype.open=function(){throw new Error('no')}});const t=await save();await p.evaluate(()=>{delete IDBFactory.prototype.open;IDBFactory.prototype.open=window.__open.constructor===Function?Object.getPrototypeOf(indexedDB).open:window.__open});return /could not be saved/.test(t)&&await A(()=>ATELIER.unsaved())&&(await at(350,600)).cover>.5})());
+ // a picture already in My Pictures is never written over
+ answer=true;await p.reload();answer=false;await p.waitForTimeout(300);const had=await arts();await p.evaluate(()=>{Date.now=()=>1700000000000});
+ await A(()=>new Promise(res=>{const q=indexedDB.open('doodle-studio',1);q.onsuccess=()=>{const tx=q.result.transaction('art','readwrite');tx.objectStore('art').put({id:1700000000000,title:'Hers',blob:new Blob(['x'],{type:'image/png'}),thumb:'data:image/jpeg;base64,AA'});tx.objectStore('art').put({id:1700000000001,title:'Hers too',blob:new Blob(['y'],{type:'image/png'}),thumb:'data:image/jpeg;base64,AA'});tx.oncomplete=()=>{q.result.close();res()}}}));
+ await brush('oil');await size(60);await line([[200,200],[500,200]]);ok('saving at a moment whose number is taken still says saved',await save()==='Saved in My Pictures');
+ let now=await arts();ok('both pictures that were there are still there, and the painting got its own place',now.length===had.length+3&&now.some(a=>a.id===1700000000000&&a.title==='Hers')&&now.some(a=>a.id===1700000000001&&a.title==='Hers too')&&now.some(a=>a.id===1700000000002&&a.title==='Painting'),JSON.stringify(now));
+ await line([[200,300],[500,300]]);await save();now=await arts();ok('and so does the next one',now.length===had.length+4&&now.some(a=>a.id===1700000000003&&a.title==='Painting'),JSON.stringify(now));
+ // Dry, then Undo: nothing comes back wet
+ answer=true;await p.click('#clear');answer=false;await line([[210,230],[390,230]]);await line([[250,280],[252,282]]);ok('before drying the stripe is wet',(await at(250,230)).wet>.5&&(await at(350,230)).wet>.5);await p.click('#dry');await p.click('#undo');
+ const a1=await at(250,230),a2=await at(350,230);ok('Undo after Dry does not make part of a dried stripe wet again',a1.wet===0&&a1.wetCoat===0&&a2.wet===0&&a1.cover>.5,JSON.stringify([a1,a2]));
+ // the saved picture has no dark frame
+ await p.waitForTimeout(200);const edge=await A(()=>{const d=document.getElementById('paint').getContext('2d').getImageData(0,0,1200,900).data,at=(x,y)=>d[(y*1200+x)*4];return[at(0,40),at(1,40),at(1199,40),at(600,0),at(600,899),at(0,0),at(1199,899)]});ok('the outermost rows and columns are paper, not black',edge.every(v=>v>200),edge.join());
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});
