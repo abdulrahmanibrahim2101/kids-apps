@@ -211,7 +211,7 @@ function fitPaper() {
 const fitRO = new ResizeObserver(fitPaper); fitRO.observe(wrap);
 
 /* tools, sizes, palette */
-$('#sizes').innerHTML = SIZES.map(s => `<button class="size" data-size="${s}" aria-label="Size ${s}"><i style="width:${Math.max(12, s * 0.8)}px;height:${Math.max(12, s * 0.8)}px"></i></button>`).join('');
+$('#sizes').innerHTML = SIZES.map(s => `<button class="size" data-size="${s}" aria-label="Size ${s}"><i style="width:${Math.max(12, s * 0.8) / 16}rem;height:${Math.max(12, s * 0.8) / 16}rem"></i></button>`).join('');
 $('#palette').innerHTML = COLORS.map(c => `<button class="swatch" data-color="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('') +
   '<label class="swatch custom" aria-label="More colors"><input type="color" id="customColor" value="#ff5d73"></label>';
 function selectTool(t) {
