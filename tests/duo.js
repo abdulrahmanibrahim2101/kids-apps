@@ -69,7 +69,10 @@ if(G==='rules'){
  const long=await ev(()=>{start();const g=sides.guest.s;g.begin('#3a86ff',14,5,5);for(let i=0;i<8000;i++)g.point(5+i%1000,5+(i%7));g.end();return new Promise(r=>setTimeout(()=>r({order:look('host').order,same:look('host').picture===look('guest').picture,sent:log.sent.length,longest:Math.max(...log.sent.map(s=>s.length))}),600))});
  ok('an endless stroke stops at the limit and still matches',long.order==='g0'&&long.same,JSON.stringify(long));ok('no message is over the size limit',long.longest<=2000,long.longest);
  const only=await ev(()=>log.sent.every(s=>{const m=JSON.parse(s);return Object.keys(m).every(k=>'t id c w x y r i d k n'.split(' ').includes(k))&&['b','p','e','c','n','q'].includes(m.t)}));ok('messages carry only kind, id, color, width, points and numbers',only);
- ok('the app does not load the Duo file yet',!/duo/i.test(fs.readFileSync(path.join(ROOT,'drawing-studio/index.html'),'utf8'))&&!/duo/i.test(fs.readFileSync(path.join(ROOT,'drawing-studio/sw.js'),'utf8'))&&!/duo/i.test(fs.readFileSync(path.join(ROOT,'drawing-studio/app.js'),'utf8')));
+ {const rd=f=>fs.readFileSync(path.join(ROOT,'drawing-studio',f),'utf8'),sw=rd('sw.js');
+ ok('the app does not load any Duo file yet',!/duo/i.test(rd('index.html'))&&!/duo/i.test(rd('app.js'))&&!/duo/i.test(rd('atelier.html'))&&!/duo/i.test(rd('atelier.js')));
+ // the offline worker names Duo only to keep away from it: nothing of Duo is in its list of files
+ ok('no Duo file is in the offline list',!/duo/i.test(sw.split('FILES')[1].split(';')[0])&&/pathname\.includes\('\/duo-'\)\s*\|\|[^;]*\) return;/.test(sw))}
  ok('the Duo file has no network code',!/fetch\(|XMLHttpRequest|WebSocket|RTCPeer|sendBeacon|EventSource|localStorage|indexedDB/.test(fs.readFileSync(path.join(ROOT,'drawing-studio/duo.js'),'utf8')));
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,400));process.exit(1)});
