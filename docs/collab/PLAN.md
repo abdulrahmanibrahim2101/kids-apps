@@ -47,7 +47,7 @@ The first version is deliberately small: one blank sheet and one crayon each.
 - Duo is off on a tablet until a grown-up switches it on, and stays hidden from the child while it is being tested.
 - The 6-digit code only finds a waiting invitation. It does not admit anyone. The first device to claim a code may be the wrong one.
 - When a device claims the code, both tablets show the same check words before any connection details are shared with the other side. The words come from both tablets' link keys, exchanged so that the pairing service cannot forge a match. The two adults compare the words over the call or conversation they already trust, and each approves.
-- Approval is bound to that exact pair. The link must then prove the same keys, or it closes. Nothing is sent, accepted or shown until both have approved. A mismatch, a refusal or an abandoned approval closes everything.
+- Each approval is a small setup message to the pairing service, tied to that exact pair. The service releases the connection details only once it holds both approvals, so each tablet learns of the other's approval from the service and no direct link exists before then. The link must then prove the same keys, or it closes. No drawing is sent, accepted or shown until both have approved. A mismatch, a refusal or an abandoned approval closes everything.
 - An invitation can produce at most one verified pair. Even a valid stroke can spell a message, which is why the person is verified and not only the device count.
 - A visible "Drawing together" marker and a one-tap Stop button stay on both tablets. Stop closes the link and clears anything waiting to be sent. Rejoining needs a new invitation. Reload, sleep and going back to solo drawing never restart sharing.
 
