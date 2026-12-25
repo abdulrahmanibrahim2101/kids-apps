@@ -4,7 +4,7 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. The fir
 
 ## How it works
 
-- Plain HTML, CSS and JavaScript. No build step, no framework, no server.
+- Plain HTML, CSS and JavaScript. No build step, no framework. The app itself needs no server. The one exception is the Duo pairing service in `duo-service/` (see the plan), which only introduces two tablets to each other.
 - `drawing-studio/lessons.js`: all lesson content, as SVG paths on a 1000 x 750 sheet. Each lesson is also a coloring page.
 - `drawing-studio/app.js`: screens, drawing, paint bucket, guided steps, gallery, grown-ups area.
 - `drawing-studio/sw.js`: offline support. It serves saved copies first, and only fetches new ones when `VERSION` changes.
@@ -26,7 +26,7 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 ## Limits that don't move
 
 - No ads, purchases, accounts, tracking, or chat. No links out of the app from any screen a child can reach.
-- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them.
+- Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them, or a grown-up pairs a second tablet for Duo. Duo sends drawing strokes straight to that one tablet and nowhere else, and only Duo needs the internet.
 - Only original artwork and lessons. Never copy another app's drawings, characters, lessons, or look.
 - The repo is public. No names, photos, or personal details in it.
 
@@ -46,6 +46,11 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 
 - Flag anything a child can reach that opens an outside page, sends data out, or skips the grown-ups question.
   Safe path: put it behind the grown-ups question, or leave it out. The Google Fonts request that is already there is known.
+
+### Duo
+
+- Flag anything in Duo that a child can start or join without the grown-ups question, anything sent besides drawing messages (names, text, photos, device details), any drawing data that reaches or is stored by the pairing service, and any code that can be reused or that lets a third device in.
+  Safe path: keep pairing behind the grown-ups question on both tablets, send strokes only over the direct encrypted link, and keep codes single-use and short-lived.
 
 ### Paint leaks
 
