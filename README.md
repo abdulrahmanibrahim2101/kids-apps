@@ -10,7 +10,7 @@ tablet, it works offline and opens full screen like a normal app.
 
 ## Doodle Studio
 
-- **Learn to Draw**: each step animates the next lines in blue, and she traces over them. Steps can be read aloud. At the end she colors it in with the paint bucket. Butterfly also has **Let me try**: fewer hints, her own choices, and a Help button that plays the example.
+- **Learn to Draw**: each step animates the next lines in blue, and she traces over them. Steps can be read aloud. At the end she colors it in with the paint bucket, and chooses whether the picture keeps the dark outlines or only her own lines. Butterfly also has **Let me try**: fewer hints, her own choices, and a Help button that plays the example.
 - **Coloring**: every lesson doubles as a coloring page. The paint bucket stays inside the lines.
 - **Free Draw**: crayon, rainbow brush, paint bucket, eraser, 4 sizes, 18 colors plus a color picker, and undo.
 - **My Pictures**: saved drawings stay on the tablet. She can reopen one and keep drawing.
