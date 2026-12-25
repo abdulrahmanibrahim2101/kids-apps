@@ -118,7 +118,6 @@ button{font:inherit;color:inherit}
 .steps.finished{background:#e2f6e8}
 #hints i{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 2px var(--blue)}
 .helpword{display:none}
-.steps.own.finished #replayStep{display:none}
 .steps.own #guideToggle{display:none}
 .steps.own #replayStep{width:auto;padding:0 18px 0 14px}
 .steps.own .helpword{display:inline}
