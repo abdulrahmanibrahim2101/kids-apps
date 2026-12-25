@@ -87,8 +87,8 @@ The first version is deliberately small: one blank sheet and one crayon each.
 
 | # | Milestone | What it is | Status |
 |---|---|---|---|
-| D1 | Two sheets, one order | A local prototype inside the tests: two canvases exchanging Free Draw crayon strokes, with the host's numbering. Tests for crossed strokes, order and duplicates. Solo drawing, saving and Undo stay exactly as they are. No network | In review |
-| D2a | Pairing service | The service in `duo-service/` with a managed Redis store from the Vercel Marketplace: single atomic claim of an invitation, expiry, quotas, cleanup and a check of what is logged. It handles no drawing data. Created on the owner's Vercel account only when the owner says so | Not started |
+| D1 | Two sheets, one order | A local prototype inside the tests: two canvases exchanging Free Draw crayon strokes, with the host's numbering. Tests for crossed strokes, order and duplicates. Solo drawing, saving and Undo stay exactly as they are. No network | Merged |
+| D2a | Pairing service | The service in `duo-service/` with a managed Redis store from the Vercel Marketplace: single atomic claim of an invitation, expiry, quotas, cleanup and a check of what is logged. It handles no drawing data. Created on the owner's Vercel account only when the owner says so | In review. Code and tests only: nothing is created on Vercel yet |
 | D2b | Connection-only trial | Adults only: pair, compare check words, approve, see "connected", cancel and time out, on the two real networks. No drawing. This comes before D1 is taken any further, because two windows on one computer do not show that the two homes can connect | Not started |
 | D3a | Draw together | Two blank sheets, a crayon each at the same time, the connection marker, Stop, losing the link, and saving a local copy. Still hidden from the child | Not started |
 | D3b | Release | The Duo switch and PIN in Grown-ups, and the real-device checks. Switched on for the child only after the owner accepts the result. Other tools arrive later, one tested change at a time | Not started |
@@ -97,7 +97,7 @@ The first version is deliberately small: one blank sheet and one crayon each.
 
 1. **Undo:** hidden in the first Duo trial.
 2. **Joining:** both start blank after mutual approval. A solo draft is kept separately.
-3. **Polling:** yes, while pairing only. It starts at one second and slows while waiting, with one request at a time per tablet, and stops on cancel, success, timeout or when the app goes to the background. The 60-second handshake timer starts when a partner claims the invitation, and the host's waiting screen agrees with the invitation's expiry.
+3. **Polling:** yes, while pairing only. It starts at one second and slows while waiting, with one request at a time per tablet, and stops on cancel, success, timeout or when the app goes to the background. The handshake timer starts when a partner claims the invitation, and is two minutes, not one, so that two adults have time to compare the check words aloud, and the host's waiting screen agrees with the invitation's expiry.
 4. **Storage:** managed Redis through the Vercel Marketplace, such as Upstash. Short-lived records, one atomic claim per invitation, and separate private credentials for host and joiner after pairing. Limits on creating, guessing and polling, per invitation, per source and overall. A cap on rooms and on payload size. The same plain refusal for every unusable code. If the limiter or the store fails, new joins are refused. Rate-limit records are kept apart from session records.
 
 ### Done when
