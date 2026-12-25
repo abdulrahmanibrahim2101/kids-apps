@@ -1,4 +1,4 @@
-// Milestone 1 checks. Usage: node butterfly.js <original|try|skip|spill|parent|update> <land|port>
+// Milestone 1 checks. Usage: node butterfly.js <original|try|skip|spill|help|parent|update> <land|port>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const [,,G,O]=process.argv, T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio'), OLD=process.env.OLD;
 const NOW=/VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(NEW,'sw.js'),'utf8'))[1]; // the cache name this code installs
@@ -59,6 +59,16 @@ if(G==='spill'){
  await color('#2b2840');await p.click('[data-tool=pencil]');await trace(1,1);await trace(2,0);await trace(2,1);await poly([[0,640],[500,645],[1000,640]]);await color('#38c6d9');for(const[x,y]of[[500,200],[400,600],[200,560],[320,400]]){await fill(x,y);ok('sky with a ground line is no spill '+x+','+y,!(await text()).includes('slipped')&&!(await text()).includes('Join')&&(await px(30,30))==='56,198,217,255');await p.click('#undo')}
  await color('#5e4ae3');await fill(30,30);ok('night sky is no spill',!(await text()).includes('slipped')&&(await px(30,30))==='94,74,227,255');await fill(700,300);await p.click('#undo');
  await next();await next();ok('fill alone is not a try',await p.isVisible('#ask'));await askb('Skip');await p.click('#prevStep');await p.click('#clear');await askb('Yes');ok('start over works',await n('drawC')===0);await p.click('#undo');ok('and undoes',await n('drawC')>0);
+}
+if(G==='help'){
+ // Astra's steps: on step 3 of "Let me try", fill the corner with yellow and press Help
+ await lesson('learn','butterfly');await pick('try');await next();await next();await w(200);ok('on step 3',(await text()).startsWith('Your turn!'));await color('#ffd23f');await fill(20,20);ok('page is painted',(await px(700,300))==='255,210,63,255');
+ await p.click('#replayStep');await w(2600);ok('the wing shows above the paint',await nHelp()>8000&&await p.locator('#hints i').count()===2);await shot('help-step3');
+ // what is on screen and what is saved are checked apart: Help is on screen only
+ const lit=await p.evaluate(()=>{const W=1200,H=900,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);for(const id of['guideC','drawC','lineC'])x.drawImage(document.getElementById(id),0,0);const d=x.getImageData(0,0,W,H).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]===58&&d[i+1]===134&&d[i+2]===255)n++;return n});ok('screen: blue example is visible',lit>3000,lit);
+ await saveIt();ok('saved while Help shows: only her picture',await savedMatches()===0);
+ await w(4000);ok('Help is gone again, paint untouched',await nHelp()===0&&(await px(700,300))==='255,210,63,255');
+ await p.click('#leave');await w(200);await p.click('.lesson[data-id=butterfly]');await pick('show');await next();await color('#ffd23f');await fill(20,20);await askb('Use outlines');await w(150);ok('guided route: outlines stay under the paint, top sheet stays empty',await nHelp()===0&&(await px(20,20))==='255,210,63,255'&&await n('guideC')>3000);
 }
 if(G==='parent'){
  ok('voice speaks by default',await p.evaluate(()=>said.length===0));await lesson('learn','butterfly');await pick('try');ok('step is spoken',await p.evaluate(()=>said.at(-1))==='Draw a long body and a round head.');
