@@ -96,6 +96,19 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
   ok('an invitation made while another is being cancelled gets its own code and survives',worst==='',worst);
   { const x=mk(),h=await invited(x);await x.call({do:'cancel',token:h.token});const leftover=x.store.keys('duo:');ok('after a cancel only the reserved code is left, pointing at nothing',leftover.filter(k=>!k.startsWith('duo:rl:')).every(k=>k.startsWith('duo:code:'))&&(await x.call({do:'claim',code:h.code,key:fp()})).status===404&&!x.store.dump().includes(h.token),leftover.join());x.store.advance(WAIT+1);ok('and that runs out too',x.store.keys('duo:code:').length===0)}
  }
+ { // a poll just before the end must not leave a counter that outlives the pairing
+  const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});x.store.advance(TALK-1);ok('a poll one second before the end still answers',(await x.call({do:'poll',token:h.token})).status===200&&(await x.call({do:'poll',token:c.body.token})).status===200);
+  x.store.advance(2);ok('and its counter ends with the pairing',x.store.keys('duo:rl:poll:').length===0&&x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0,x.store.dump());
+  ok('a poll after the end creates nothing',(await x.call({do:'poll',token:h.token})).status===404&&x.store.keys('duo:rl:poll:').length===0);
+  const y=mk(),h2=await invited(y);y.store.advance(WAIT-1);await y.call({do:'poll',token:h2.token});y.store.advance(2);ok('the same for an invitation nobody claimed',y.store.keys('duo:rl:poll:').length===0);
+ }
+ { // the store failing in the middle of a claim must not leave a half-made claim
+  let worst='',tried=0;for(let at=0;at<30;at++){const x=mk(),h=await invited(x);let n=0,fired=false;x.store.hook=async(_,c)=>{if(n++===at){fired=true;throw new Error('down once')}};
+   const r=await x.call({do:'claim',code:h.code,key:fp()},'2.2.2.2');x.store.hook=null;if(!fired)break;tried++;
+   const p=await x.call({do:'poll',token:h.token});const half=p.status===200&&p.body.state==='claimed'&&!p.body.key;const stuck=p.status===200&&p.body.state==='waiting'&&(await x.call({do:'claim',code:h.code,key:fp()})).status!==200;
+   if(r.status!==503||half||stuck)worst+=`fail at step ${at}: claim ${r.status}, host sees ${JSON.stringify(p.body)} `}
+  ok('store failing at any step of a claim: refused, and never a half-made claim',worst===''&&tried>8,worst||tried);
+ }
  { // a counter must never be left without an end
   const x=mk();x.store.failNext='MULTI';const r=await x.call({do:'invite',commit:sha('a')},'3.3.3.3');ok('if counting fails, the request is refused',r.status===503);ok('and no counter is left that lasts forever',x.store.forever().length===0,x.store.forever().join());
   for(let i=0;i<8;i++)await invited(x,'3.3.3.3');ok('counters always have an end',x.store.forever().length===0&&x.store.keys('duo:rl:').length>0,x.store.forever().join());

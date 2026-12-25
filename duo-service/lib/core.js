@@ -120,6 +120,7 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       const token = random(16).toString('hex');
       // NX: of two claims at the same moment exactly one wins; the other gets the same "no" as a wrong code
       if (await store.cmd('SET', k(id, 'claim'), token, 'NX', 'EX', TALK) !== 'OK') return NO;
+      try {
       // from the claim on, the whole pairing has TALK seconds, however long the invitation had left
       const host = await get(id, 'htok');
       await store.cmd('EXPIRE', codeKey(m.code), TALK);
@@ -130,6 +131,12 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       await store.cmd('SET', 'duo:tok:' + token, `${id}|j`, 'EX', TALK);
       // cancelled while this claim was on its way: take back everything it wrote, and answer like any dead code
       if (!await alive(id)) { await store.cmd('DEL', k(id, 'claim'), k(id, 'keyj'), 'duo:tok:' + token); return NO; }
+      } catch {
+        // The store failed after the claim was reserved. A half-made claim would block everyone for two
+        // minutes with nobody holding its token, so the whole pairing is taken down; the host invites again.
+        try { await wipe(id); } catch {}
+        return DOWN;
+      }
       return ok({ token, commit, talk: TALK });
     },
     async reveal(m, src, me) {
@@ -170,7 +177,10 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
     },
     async poll(m, src, me) {
       if (!me) return NO;
-      if (!await allow(pollKey(m.token), LIMITS.pollPerToken)) return BUSY;
+      // the counter never outlives the pairing it belongs to, even when nobody cleans up
+      const ttl = await store.cmd('TTL', k(me.id, 'commit'));
+      if (ttl <= 0) return NO;
+      if (!await allow(pollKey(m.token), [LIMITS.pollPerToken[0], Math.min(LIMITS.pollPerToken[1], ttl)])) return BUSY;
       const { id, role } = me, host = role === 'h';
       const [commit, claim, keyj, reveal, okh, okj, sdph, sdpj] = await Promise.all(['commit', 'claim', 'keyj', 'reveal', 'okh', 'okj', 'sdph', 'sdpj'].map(p => get(id, p)));
       if (!commit) { await store.cmd('DEL', pollKey(m.token)); return NO; } // cancelled, finished or expired: this poll's own counter goes too
