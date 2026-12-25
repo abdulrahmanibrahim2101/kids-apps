@@ -287,15 +287,49 @@
     return true;
   }
 
-  /* ---------- pointer ---------- */
-  let active = null;
+  /* ---------- pointer ----------
+     One finger, a mouse or the pen paints. Two fingers zoom and move the sheet, and never paint.
+     While the pen is in use, and for a moment after, touches are ignored: that is the hand resting on the glass. */
+  let active = null, lastPen = -1e9, zoom = 1, panX = 0, panY = 0, pinch = null, afterPinch = false;
+  const fingers = new Map(); // touches now on the sheet: id -> {x, y}
   const pos = e => { const r = view.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height, p: e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.6 }; };
-  const stage = $('#stage');
+  const stage = $('#stage'), easel = stage.parentElement;
+  function place() { // keep the sheet on the easel: it may be moved only as far as it is enlarged
+    zoom = Math.max(1, Math.min(8, zoom));
+    const mx = (zoom - 1) * stage.offsetWidth / 2, my = (zoom - 1) * stage.offsetHeight / 2;
+    panX = Math.max(-mx, Math.min(mx, panX)); panY = Math.max(-my, Math.min(my, panY));
+    stage.style.transform = zoom === 1 ? '' : `translate(${panX}px,${panY}px) scale(${zoom})`;
+    $('#fit').hidden = zoom === 1;
+  }
+  // enlarge to z while the spot of the sheet that was under (fx, fy) ends up under (tx, ty)
+  function zoomAbout(z, fx, fy, tx, ty, z0 = zoom, px0 = panX, py0 = panY) {
+    const r = easel.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    z = Math.max(1, Math.min(8, z));
+    panX = tx - cx - z * (fx - cx - px0) / z0; panY = ty - cy - z * (fy - cy - py0) / z0; zoom = z; place();
+  }
+  function dropStroke() { // a stroke that turns out to be the start of a two-finger move is taken back as if it never began
+    if (active === null) return;
+    try { stage.releasePointerCapture(active); } catch {}
+    active = null;
+    if (undoNow) for (const t of undoNow.values()) {
+      LAYERS.forEach(([arr, n], li) => { for (let y = 0; y < t.h; y++) arr.set(t.data[li].subarray(y * t.w * n, (y + 1) * t.w * n), ((t.y0 + y) * W + t.x0) * n); });
+      touch(t.x0, t.y0, t.x0 + t.w, t.y0 + t.h);
+    }
+    undoNow = null;
+  }
+  const spread = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
   stage.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'pen') lastPen = performance.now();
+    if (e.pointerType === 'touch') {
+      if (performance.now() - lastPen < 800) return; // the resting hand
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size === 2) { dropStroke(); const g = spread(); pinch = { ...g, zoom, panX, panY }; afterPinch = true; e.preventDefault(); return; }
+      if (fingers.size > 2 || afterPinch) return;
+    }
     if (active !== null || e.button > 0) return;
     e.preventDefault();
     const p = pos(e);
-    if (st.picking) { pick(p.x | 0, p.y | 0); return; }
+    if (st.picking) { pick(Math.max(0, Math.min(W - 1, p.x | 0)), Math.max(0, Math.min(H - 1, p.y | 0))); return; }
     if (!layers[cur].visible) { say('This layer is hidden. Show it, or choose another, to paint.'); return; }
     active = e.pointerId; try { stage.setPointerCapture(e.pointerId); } catch {}
     undoNow = new Map(); last = null; load = 1; carry = 0;
@@ -306,17 +340,34 @@
     stroke(p.x, p.y, p.p);
   });
   stage.addEventListener('pointermove', e => {
+    if (e.pointerType === 'pen') { lastPen = performance.now(); if (active !== null && e.pointerId !== active) dropStroke(); } // the pen has arrived: what the hand began is taken back
+    if (fingers.has(e.pointerId)) {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && fingers.size === 2) { const g = spread(); zoomAbout(pinch.zoom * g.d / pinch.d, pinch.x, pinch.y, g.x, g.y, pinch.zoom, pinch.panX, pinch.panY); return; }
+    }
     if (e.pointerId !== active) return;
     const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const ev of (list.length ? list : [e])) { const p = pos(ev); stroke(p.x, p.y, p.p); }
   });
+  const UNDO_STEPS = 30, UNDO_BYTES = 120e6; // how far back Undo goes: thirty strokes, or less when they were very large
   const lift = e => {
+    if (e.pointerType === 'pen') lastPen = performance.now();
+    if (fingers.delete(e.pointerId)) { if (fingers.size < 2) pinch = null; if (!fingers.size) afterPinch = false; }
     if (e.pointerId !== active) return;
     active = null;
-    if (undoNow && undoNow.size) { undoNow.dried = dried; undoNow.dryLog = dryLog; undoNow.layer = layers[cur]; undo.push(undoNow); if (undo.length > 12) undo.shift(); $('#undo').disabled = false; rev++; painted = true; }
+    if (undoNow && undoNow.size) {
+      undoNow.dried = dried; undoNow.dryLog = dryLog; undoNow.layer = layers[cur]; undoNow.bytes = 0; for (const t of undoNow.values()) undoNow.bytes += t.w * t.h * 40;
+      undo.push(undoNow); let sum = 0; for (const u of undo) sum += u.bytes;
+      while (undo.length > 1 && (undo.length > UNDO_STEPS || sum > UNDO_BYTES)) sum -= undo.shift().bytes;
+      $('#undo').disabled = false; rev++; painted = true;
+    }
     undoNow = null;
   };
   stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel', lift);
+  // a mouse wheel, or two fingers on a trackpad, zooms about the pointer
+  easel.addEventListener('wheel', e => { e.preventDefault(); zoomAbout(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY, e.clientX, e.clientY); }, { passive: false });
+  $('#fit').addEventListener('click', () => { zoom = 1; panX = panY = 0; place(); });
+  addEventListener('resize', place);
   stage.addEventListener('contextmenu', e => e.preventDefault());
 
   /* ---------- drying ---------- */
@@ -488,5 +539,5 @@
 
   setBrush('oil'); setColor(hexLin('#2a3fb0'), 'Ultramarine'); setPage(''); touch(0, 0, W - 1, H - 1);
   // for the tests: paint without a hand
-  window.ATELIER = { st, unsaved, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
+  window.ATELIER = { st, unsaved, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, view: () => ({ zoom, panX, panY }), undoDepth: () => undo.length, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
 })();
