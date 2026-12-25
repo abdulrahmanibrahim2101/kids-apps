@@ -74,9 +74,14 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
     const ttl = Math.max(1, await store.cmd('TTL', k(id, 'commit')));
     const args = ['SET', k(id, part), value]; if (nx) args.push('NX'); args.push('EX', ttl);
     if (await store.cmd(...args) !== 'OK') return false;
-    if (await alive(id)) return true;
-    await store.cmd('DEL', k(id, part), ...extra);
-    return false;
+    try {
+      if (await alive(id)) return true;
+      await store.cmd('DEL', k(id, part), ...extra);
+      return false;
+    } catch (e) { // could not find out whether the pairing still exists: do not leave the record behind
+      try { await store.cmd('DEL', k(id, part), ...extra); } catch {}
+      throw e;
+    }
   }
   // Delete every record of one pairing, both private tokens and their poll counters. The code itself is
   // left to run out: it now points at nothing, and stays reserved meanwhile so no new invitation gets it.
@@ -138,10 +143,15 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       // from the claim on, the whole pairing has TALK seconds, however long the invitation had left
       const host = await get(id, 'htok');
       await store.cmd('EXPIRE', codeKey(m.code), TALK);
-      await store.cmd('EXPIRE', k(id, 'commit'), TALK);
-      await store.cmd('EXPIRE', k(id, 'claim'), TALK); // after commit, so it ends no earlier
-      await store.cmd('EXPIRE', k(id, 'htok'), TALK);
-      if (host) await store.cmd('EXPIRE', 'duo:tok:' + host, TALK);
+      // Each of these answers 1 only if the record was still there. An invitation claimed in its last
+      // moment may have lost its host token already; a pairing the host cannot take part in is refused.
+      const kept = [
+        await store.cmd('EXPIRE', k(id, 'commit'), TALK),
+        await store.cmd('EXPIRE', k(id, 'claim'), TALK), // after commit, so it ends no earlier
+        await store.cmd('EXPIRE', k(id, 'htok'), TALK),
+        host ? await store.cmd('EXPIRE', 'duo:tok:' + host, TALK) : 0,
+      ];
+      if (kept.some(n => n !== 1)) { await wipe(id); return NO; }
       await store.cmd('SET', k(id, 'keyj'), m.key, 'EX', TALK);
       await store.cmd('SET', 'duo:tok:' + token, `${id}|j`, 'EX', TALK);
       // cancelled while this claim was on its way: take back everything it wrote, and answer like any dead code
@@ -158,7 +168,8 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
     async reveal(m, src, me) {
       if (!me || me.role !== 'h' || !is(m.key, KEY) || !is(m.nonce, HEX32)) return NO;
       const commit = await get(me.id, 'commit');
-      if (!commit || !await get(me.id, 'claim') || sha(m.key + '|' + m.nonce) !== commit) return NO;
+      // only once the claim is complete: the reservation and the joiner's key are both there
+      if (!commit || !await get(me.id, 'claim') || !await get(me.id, 'keyj') || sha(m.key + '|' + m.nonce) !== commit) return NO;
       if (!await put(me.id, 'reveal', m.key + '|' + m.nonce, { nx: true })) return NO;
       return ok();
     },
@@ -202,14 +213,15 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       const [commit, claim, keyj, reveal, okh, okj, sdph, sdpj] = await Promise.all(['commit', 'claim', 'keyj', 'reveal', 'okh', 'okj', 'sdph', 'sdpj'].map(p => get(id, p)));
       if (!commit) { await store.cmd('DEL', pollKey(m.token)); return NO; } // cancelled, finished or expired: this poll's own counter goes too
       const out = { state: 'waiting' };
-      if (claim) { out.state = 'claimed'; if (host) out.key = keyj; }
-      if (reveal) {
+      // a claim counts only when it is complete; until the joiner's key is stored the host keeps waiting
+      if (claim && keyj) { out.state = 'claimed'; if (host) out.key = keyj; }
+      if (claim && keyj && reveal) {
         out.state = 'check';
         if (!host) { const [key, nonce] = reveal.split('|'); out.key = key; out.nonce = nonce; }
         const mark = pairMark(claim);
         out.mine = (host ? okh : okj) === mark; out.theirs = (host ? okj : okh) === mark;
       }
-      if (claim && okh === pairMark(claim) && okj === pairMark(claim)) {
+      if (claim && keyj && reveal && okh === pairMark(claim) && okj === pairMark(claim)) {
         out.state = 'approved';
         const theirs = host ? sdpj : sdph;
         if (theirs) { out.state = 'ready'; out.sdp = theirs; } // can be fetched again until this side says "done"

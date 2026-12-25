@@ -128,6 +128,29 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
    if(r.status!==503||x.store.keys('duo:inv:').length||x.store.keys('duo:tok:').length)worst+=`invite failing at ${at}: ${r.status} ${x.store.dump()} `}
   ok('store failing at any step of an invite: refused, and no invitation nobody holds',worst===''&&tried>4,worst||tried);
  }
+ { // while a claim is still being written, the host must not be told it is claimed
+  let worst='',seen=0;for(let at=0;at<25;at++){const x=mk(),h=await invited(x);let n=0,fired=false,mid=null;x.store.hook=async()=>{if(n++===at&&!fired){fired=true;mid=await x.call({do:'poll',token:h.token},'1.1.1.1');
+    if((await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce},'1.1.1.1')).status===200&&mid.body.state!=='claimed')worst+=`reveal accepted before the claim was complete (step ${at}) `}};
+   const c=await x.call({do:'claim',code:h.code,key:fp()},'2.2.2.2');x.store.hook=null;if(!fired)break;
+   if(mid.status===200&&mid.body.state!=='waiting'){seen++;if(!mid.body.key)worst+=`step ${at}: ${JSON.stringify(mid.body)} `}
+   const after=await x.call({do:'poll',token:h.token});if(c.status===200&&!(after.body.state==='claimed'||after.body.state==='check')||c.status===200&&!after.body.key)worst+=`after step ${at}: ${JSON.stringify(after.body)} `}
+  ok('a host poll during a claim never says claimed without the joiner key',worst==='',worst);
+ }
+ { // an invitation claimed in its last moment: the host must still be able to take part, or the claim is refused
+  let worst='',wins=0;for(let at=0;at<16;at++){const x=mk(),h=await invited(x);x.store.advance(WAIT-1);let n=0,fired=false;x.store.hook=async()=>{if(n++===at&&!fired){fired=true;x.store.advance(2)}};
+   const c=await x.call({do:'claim',code:h.code,key:fp()},'2.2.2.2');x.store.hook=null;if(!fired)break;
+   if(c.status===200){wins++;const p=await x.call({do:'poll',token:h.token});if(p.status!==200||p.body.state!=='claimed')worst+=`joiner got 200 but host sees ${p.status} ${JSON.stringify(p.body)} (step ${at}) `}
+   else if(x.store.keys('duo:inv:').length||x.store.keys('duo:tok:').length)worst+=`refused but left ${x.store.dump()} (step ${at}) `}
+  ok('a claim in the last second never succeeds without a host who can go on',worst==='',worst);
+ }
+ { // a cancel, then a store failure, inside one reveal, approve, offer or done
+  let worst='',pairs=0;for(const act of['reveal','approve','offer','done'])for(let a=0;a<10;a++)for(let b2=a+1;b2<12;b2++){const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});
+    if(act!=='reveal')await x.call({do:'reveal',token:h.token,key:h.key,nonce:h.nonce});if(act==='offer'||act==='done'){await x.call({do:'approve',token:h.token});await x.call({do:'approve',token:c.body.token})}if(act==='done')await x.call({do:'offer',token:c.body.token,sdp:'v=0\nj'});
+    let n=0,did=0;x.store.hook=async()=>{const i=n++;if(i===a){did++;await x.call({do:'cancel',token:c.body.token},'1.1.1.1')}else if(i===b2){did++;throw new Error('down once')}};
+    await x.call(act==='reveal'?{do:'reveal',token:h.token,key:h.key,nonce:h.nonce}:act==='offer'?{do:'offer',token:h.token,sdp:'v=0\nh'}:{do:act,token:h.token},'2.2.2.2');x.store.hook=null;if(did<2)continue;pairs++;
+    if(x.store.keys('duo:inv:').length||x.store.keys('duo:tok:').length)worst+=`${act}: cancel at ${a}, failure at ${b2}: ${x.store.dump()} `}
+  ok('a cancel followed by a store failure in one request leaves no record behind',worst===''&&pairs>20,worst.slice(0,600)||pairs);
+ }
  { // a counter must never be left without an end
   const x=mk();x.store.failNext='MULTI';const r=await x.call({do:'invite',commit:sha('a')},'3.3.3.3');ok('if counting fails, the request is refused',r.status===503);ok('and no counter is left that lasts forever',x.store.forever().length===0,x.store.forever().join());
   for(let i=0;i<8;i++)await invited(x,'3.3.3.3');ok('counters always have an end',x.store.forever().length===0&&x.store.keys('duo:rl:').length>0,x.store.forever().join());
