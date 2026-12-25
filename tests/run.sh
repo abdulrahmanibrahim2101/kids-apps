@@ -1,7 +1,7 @@
 #!/bin/bash
 # Browser checks for Doodle Studio. Needs Node and Playwright with Chromium. Not part of the app or its offline files.
 # Run all three groups before asking for a review.
-#   tests/run.sh butterfly | autosave | leaks | duo | service | phone | trial
+#   tests/run.sh butterfly | autosave | leaks | duo | service | phone | trial | atelier
 # BASE is the version an installed tablet would be updating from.
 cd "$(dirname "$0")" || exit 1
 BASE=${BASE:-origin/main}; export OUT=${OUT:-$(mktemp -d)}; export OLD=$OUT/old; mkdir -p "$OLD"
@@ -17,6 +17,8 @@ elif [ "$1" = phone ]; then
   P=; for z in "384 824" "824 384" "360 640" "640 360" "412 915" "915 412"; do go phone.js $z & P="$P $!"; done; wait $P
 elif [ "$1" = trial ]; then
   P=; for g in flow refuse edge slow; do go trial.js $g x & P="$P $!"; done; wait $P
+elif [ "$1" = atelier ]; then
+  P=; for g in paint page keep; do go atelier.js $g x & P="$P $!"; done; wait $P
 elif [ "$1" = leaks ]; then
   P=; for g in pages finish; do for o in land port; do go leaks.js $g $o & P="$P $!"; done; done; wait $P
 else

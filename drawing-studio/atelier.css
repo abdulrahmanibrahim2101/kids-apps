@@ -1,0 +1,60 @@
+/* Atelier: a quiet studio. Charcoal walls, warm paper, one line of brass. Sizes follow the screen like the rest of the app. */
+:root{--wall:#17161b;--wood:#211f26;--edge:#34313b;--ink:#ece7da;--dim:#9a94a3;--brass:#c9a45c;--paper:#f4efe2}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html{font-size:clamp(11px,2.5vmin,16px)}
+html,body{height:100%}
+body{margin:0;background:var(--wall);color:var(--ink);font:0.95rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;touch-action:manipulation;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+[hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit}
+.top{display:flex;align-items:center;gap:0.9rem;padding:0.6rem 0.9rem;border-bottom:1px solid var(--edge)}
+.back{font-size:1.9rem;line-height:1;color:var(--dim);text-decoration:none;padding:0 0.4rem}
+.title h1{margin:0;font:400 1.55rem/1 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;letter-spacing:.14em;text-transform:uppercase}
+.title small{color:var(--dim);letter-spacing:.08em;font-size:0.7rem;text-transform:uppercase}
+.acts{margin-left:auto;display:flex;gap:0.5rem}
+.acts button,.now button{min-height:2.5rem;padding:0 0.95rem;border:1px solid var(--edge);border-radius:0.5rem;background:transparent;letter-spacing:.04em;cursor:pointer}
+.acts button:disabled{opacity:.35}
+.acts .gold{border-color:var(--brass);color:var(--brass)}
+.acts button:active,.brush:active{background:rgba(255,255,255,.06)}
+.desk{flex:1;min-height:0;display:grid;grid-template-columns:auto minmax(0,1fr) 17rem;gap:0.9rem;padding:0.9rem}
+.rail{display:flex;flex-direction:column;gap:0.35rem;overflow:auto;scrollbar-width:none}
+.brush{display:flex;align-items:center;gap:0.6rem;padding:0.55rem 0.7rem;border:1px solid transparent;border-radius:0.6rem;background:transparent;color:var(--dim);cursor:pointer;text-align:left;white-space:nowrap}
+.brush svg{width:1.5rem;height:1.5rem;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.brush.sel{color:var(--ink);border-color:var(--edge);background:var(--wood)}
+.brush.sel svg{stroke:var(--brass)}
+.easel{display:grid;place-items:center;min-height:0;container-type:size}
+.stage{position:relative;width:min(100cqw,133.333cqh);aspect-ratio:4/3;background:var(--paper);border-radius:2px;box-shadow:0 0 0 1px #000,0 1.2rem 2.6rem rgba(0,0,0,.55);touch-action:none;cursor:crosshair}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.panel{display:flex;flex-direction:column;gap:0.8rem;overflow:auto;scrollbar-width:none}
+.group{background:var(--wood);border:1px solid var(--edge);border-radius:0.7rem;padding:0.8rem;display:flex;flex-direction:column;gap:0.65rem}
+.now{display:flex;align-items:center;gap:0.65rem}
+.now>div{flex:1;line-height:1.2}
+.now b{font-weight:600;display:block}
+.now small{color:var(--dim);font-size:0.7rem}
+#chip{width:2.6rem;height:2.6rem;border-radius:50%;border:2px solid var(--ink);flex:none}
+.now button.on{border-color:var(--brass);color:var(--brass)}
+.pigments{display:grid;grid-template-columns:repeat(5,1fr);gap:0.45rem}
+.pigment{aspect-ratio:1;border-radius:50%;border:1px solid rgba(0,0,0,.6);box-shadow:inset 0 -0.2rem 0.4rem rgba(0,0,0,.28),inset 0 0.15rem 0.3rem rgba(255,255,255,.22);cursor:pointer;padding:0}
+.pigment.sel{outline:2px solid var(--brass);outline-offset:2px}
+label{display:grid;grid-template-columns:4.6rem minmax(0,1fr);align-items:center;gap:0.6rem;color:var(--dim);font-size:0.82rem;letter-spacing:.05em;text-transform:uppercase}
+label.check{display:flex;text-transform:none;letter-spacing:0;color:var(--ink);font-size:0.9rem}
+label.check input{width:1.2rem;height:1.2rem;accent-color:var(--brass)}
+input[type=range]{accent-color:var(--brass);width:100%;height:1.8rem}
+select{background:var(--wall);border:1px solid var(--edge);border-radius:0.45rem;padding:0.4rem 0.5rem;color:var(--ink);text-transform:none;letter-spacing:0}
+.note{position:fixed;left:50%;bottom:1.6rem;transform:translateX(-50%);background:var(--wood);border:1px solid var(--brass);color:var(--ink);padding:0.6rem 1.1rem;border-radius:0.6rem;pointer-events:none;box-shadow:0 0.6rem 1.6rem rgba(0,0,0,.5)}
+/* upright: the painting on top, brushes in a strip, the rest below */
+@media (orientation:portrait){
+  .desk{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+  .easel{order:-1;aspect-ratio:4/3;width:100%}
+  .rail{flex-direction:row}
+  .brush{flex-direction:column;gap:0.2rem;font-size:0.72rem;padding:0.45rem 0.6rem}
+  .pigments{grid-template-columns:repeat(8,1fr)}
+  .title small{display:none}
+}
+/* sideways on a phone: names off the brushes, a narrower panel */
+@media (orientation:landscape) and (max-height:560px){
+  .brush span{display:none}
+  .desk{grid-template-columns:auto minmax(0,1fr) 15rem;gap:0.6rem;padding:0.6rem}
+  .top{padding:0.35rem 0.8rem}
+  .title small{display:none}
+}
