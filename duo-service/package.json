@@ -1,0 +1,6 @@
+{
+  "name": "duo-service",
+  "private": true,
+  "description": "Pairing service for Doodle Studio's Duo. Introduces two tablets to each other; never receives a drawing.",
+  "engines": { "node": ">=20" }
+}

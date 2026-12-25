@@ -1,7 +1,7 @@
 #!/bin/bash
 # Browser checks for Doodle Studio. Needs Node and Playwright with Chromium. Not part of the app or its offline files.
 # Run all three groups before asking for a review.
-#   tests/run.sh butterfly | autosave | leaks | duo
+#   tests/run.sh butterfly | autosave | leaks | duo | service
 # BASE is the version an installed tablet would be updating from.
 cd "$(dirname "$0")" || exit 1
 BASE=${BASE:-origin/main}; export OUT=${OUT:-$(mktemp -d)}; export OLD=$OUT/old; mkdir -p "$OLD"
@@ -11,6 +11,8 @@ if [ "$1" = autosave ]; then
   P=; i=8841; for g in free learn color route honest blank; do go autosave.js $g $i & P="$P $!"; i=$((i+1)); done; wait $P
 elif [ "$1" = duo ]; then
   P=; for g in order rough rules; do go duo.js $g x & P="$P $!"; done; wait $P
+elif [ "$1" = service ]; then
+  go service.js all x
 elif [ "$1" = leaks ]; then
   P=; for g in pages finish; do for o in land port; do go leaks.js $g $o & P="$P $!"; done; done; wait $P
 else
