@@ -116,6 +116,18 @@ button{font:inherit;color:inherit}
 .dots i.done{background:var(--green)}
 .dots i.now{background:var(--blue);transform:scale(1.25)}
 .steps.finished{background:#e2f6e8}
+#hints i{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 2px var(--blue)}
+.helpword{display:none}
+.steps.own.finished #replayStep{display:none}
+.steps.own #guideToggle{display:none}
+.steps.own #replayStep{width:auto;padding:0 18px 0 14px}
+.steps.own .helpword{display:inline}
+.btn.nudge{background:#ffd23f;animation:nudge .9s ease-in-out infinite alternate}
+@keyframes nudge{to{transform:scale(1.08)}}
+@media (prefers-reduced-motion:reduce){.btn.nudge{animation:none}}
+.askcard.routecard{width:min(640px,100%)}
+.routepick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:22px}
+.routepick small{line-height:1.25}
 @media (orientation:portrait){
   .desk{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
   .tools{flex-direction:row;justify-content:center;flex-wrap:wrap}
@@ -123,6 +135,8 @@ button{font:inherit;color:inherit}
   .palette{grid-template-columns:none;grid-auto-flow:column;grid-template-rows:52px;justify-content:start;overflow-x:auto;padding:6px 8px 10px}
   .bar .btn span{display:none}
   .bar .btn{padding:0 14px}
+  .steps.own .stepInfo{min-height:92px}
+  .steps.own .stepInfo p{font-size:21px}
 }
 
 /* confetti */

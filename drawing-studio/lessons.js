@@ -8,6 +8,17 @@
   - A lesson is a list of steps. Each step has:
       say:   the sentence shown (and read aloud) for that step
       paths: the lines to draw in that step, as SVG path strings, or helpers below
+  - routes: optional. A second way to do the lesson, "Let me try", where help fades:
+      try:   steps with fewer hints. Their paths are only examples. They are never
+             saved, never stop the paint, and never appear on the coloring page.
+      again: the prompt for another go on blank paper after saving
+    Each step in a route can have:
+      follow: true   the example is shown and stays, to draw over
+      dots: true     only two dots show, where the line starts and ends
+      attempt: true  offers "Watch once" if she moves on without drawing
+      look: '...'    a question to ask after she has tried
+      clean: true    no example lines are left on the paper
+      (none of these: just the words. The Help button always plays the example.)
   - level: 1 = easy, 2 = medium, 3 = tricky (shown as stars)
 
   Helpers (so you don't have to write raw SVG paths):
@@ -83,6 +94,15 @@
   };
   const both = d => [d, H.mirror(d)];
 
+  // Butterfly parts, shared by the guided lesson and the "Let me try" route.
+  const FLY = {
+    body: [H.ellipse(500, 390, 24, 120), H.circle(500, 245, 26)],
+    topWings: both('M 482 320 C 420 180 240 170 260 290 C 275 370 420 380 480 360'),
+    lowWings: both('M 480 385 C 380 380 300 450 345 515 C 390 575 465 510 485 440'),
+    antennae: [...both('M 490 222 Q 470 160 432 146'), ...both(H.circle(422, 142, 10))],
+    pattern: [H.circle(355, 285, 35), H.circle(645, 285, 35), H.circle(400, 482, 20), H.circle(600, 482, 20), H.line(479, 340, 521, 340), H.line(477, 390, 523, 390), H.line(479, 440, 521, 440)],
+  };
+
   window.DOODLE_LESSONS = [
     {
       id: 'sun', title: 'Sunny Sun', level: 1,
@@ -146,12 +166,30 @@
     {
       id: 'butterfly', title: 'Butterfly', level: 3,
       steps: [
-        { say: 'Draw a long body and a round head.', paths: [H.ellipse(500, 390, 24, 120), H.circle(500, 245, 26)] },
-        { say: 'Add two big wings on top.', paths: both('M 482 320 C 420 180 240 170 260 290 C 275 370 420 380 480 360') },
-        { say: 'Add two smaller wings below.', paths: both('M 480 385 C 380 380 300 450 345 515 C 390 575 465 510 485 440') },
-        { say: 'Draw two curly antennae.', paths: [...both('M 490 222 Q 470 160 432 146'), ...both(H.circle(422, 142, 10))] },
-        { say: 'Decorate the wings with spots and the body with stripes.', paths: [H.circle(355, 285, 35), H.circle(645, 285, 35), H.circle(400, 482, 20), H.circle(600, 482, 20), H.line(479, 340, 521, 340), H.line(477, 390, 523, 390), H.line(479, 440, 521, 440)] },
+        { say: 'Draw a long body and a round head.', paths: FLY.body },
+        { say: 'Add two big wings on top.', paths: FLY.topWings },
+        { say: 'Add two smaller wings below.', paths: FLY.lowWings },
+        { say: 'Draw two curly antennae.', paths: FLY.antennae },
+        { say: 'Decorate the wings with spots and the body with stripes.', paths: FLY.pattern },
       ],
+      routes: {
+        try: {
+          steps: [
+            { say: 'Draw a long body and a round head.', paths: FLY.body, follow: true },
+            { say: 'Watch this wing, then draw it.', paths: FLY.topWings[0], follow: true },
+            { say: 'Your turn! Draw the other wing, from one dot to the other.', paths: FLY.topWings[1], dots: true, attempt: true,
+              look: 'Look at both wings. What would you change?' },
+            { say: 'Add two smaller wings below.', paths: FLY.lowWings },
+            { say: 'Give your butterfly two antennae.', paths: FLY.antennae },
+            { say: 'Invent a pattern! Moons, eyes, stripes, anything you like.', paths: FLY.pattern, clean: true },
+          ],
+          done: 'Can you make it look like night? Tap Save when you like it.',
+        },
+        again: {
+          steps: [{ say: 'Blank paper! Draw a different butterfly, any way you like.', paths: [FLY.body, FLY.topWings, FLY.lowWings, FLY.antennae], clean: true }],
+          done: 'Where is this butterfly going? Color it in, then tap Save.',
+        },
+      },
     },
     {
       id: 'snail', title: 'Slow Snail', level: 3,
