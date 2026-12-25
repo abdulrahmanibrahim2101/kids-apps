@@ -577,6 +577,7 @@ async function chooseFinish() {
     { label: 'My lines only', value: 'mine' }, { label: 'Use outlines', value: 'outlines', cls: 'primary' }], finishPreview('outlines'));
   if (session !== st.session || st.finish) return false;
   setFinish(v);
+  if (outlineUpto()) touched(); // the outlines are now part of the picture, even if the tap that follows paints nothing
   return true;
 }
 // changing the look later can uncover gaps or hide outlines under paint: show it first, and let her say no
@@ -720,7 +721,7 @@ async function keepDraft(now = false) {
   clearTimeout(draftTimer); draftTimer = 0;
   const gen = ++draftGen, { mode, route, step, done, tries, finish } = st, lessonId = st.lesson ? st.lesson.id : null;
   const px = new Uint32Array(dctx.getImageData(0, 0, W, H).data.buffer);
-  if (!px.some(v => v !== 0)) { await drafts.clear(); return; } // blank paper: nothing to keep
+  if (!outlineUpto() && !px.some(v => v !== 0)) { await drafts.clear(); return; } // blank paper and no outlines: nothing to keep
   // toDataURL, not toBlob: toBlob waits for the browser to be idle (about 1 s), and the app may be closed by then
   const kept = await drafts.put({ mode, lessonId, route, step, done, tries, finish, png: drawC.toDataURL() }, () => gen === draftGen);
   if (!kept && !draftWarned) { draftWarned = true; toast("I can't keep this if the app closes. Tap Save!"); } // say so once
