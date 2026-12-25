@@ -628,7 +628,7 @@ async function save() {
     if (stored) forgetDraft();
   }
   sfx.pop(); toast('Saved in My Pictures!');
-  return session === st.session && edits === at; // still the same picture on screen
+  return stored && session === st.session && edits === at; // safely kept, and still the same picture on screen
 }
 async function saveAndOffer() {
   if (!await save() || !onOwn() || !st.done || $('#studio').hidden || !$('#ask').hidden) return;
