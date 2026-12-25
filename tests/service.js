@@ -84,6 +84,18 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
     await x.call(act==='reveal'?{do:'reveal',token:h.token,key:h.key,nonce:h.nonce}:act==='offer'?{do:'offer',token:h.token,sdp:'v=0 h'}:{do:act,token:h.token},'2.2.2.2');x.store.hook=null;if(!fired)break;if(!clean(x))worst+=`${act} at step ${at}: ${x.store.dump()} `}}
   ok('joiner cancels at every possible moment of reveal, approve, offer and done: nothing survives',worst==='',worst);
  }
+ { const clean=x=>x.store.keys('duo:inv:').length===0&&x.store.keys('duo:tok:').length===0;
+  // a poll on its way while the pairing is cancelled must not leave its counter behind
+  let worst='';for(let at=0;at<20;at++){const x=mk(),h=await invited(x),c=await x.call({do:'claim',code:h.code,key:fp()});let n=0,fired=false;x.store.hook=async()=>{if(n++===at&&!fired){fired=true;await x.call({do:'cancel',token:c.body.token},'1.1.1.1')}};
+   await x.call({do:'poll',token:h.token},'2.2.2.2');x.store.hook=null;if(!fired)break;if(!clean(x)||x.store.keys('duo:rl:poll:').length)worst+=`poll at step ${at}: ${x.store.dump()} `}
+  ok('cancel at every possible moment of a poll: no counter survives',worst==='',worst);
+  // a new invitation that would draw the same code while the old pairing is being cleaned up
+  worst='';for(let at=0;at<12;at++){let force=null;const x=mk({random:n=>{if(force&&n===4){const b2=Buffer.alloc(4);b2.writeUInt32BE(+force);force=null;return b2}return crypto.randomBytes(n)}}),h=await invited(x);let n=0,fired=false,fresh=null;
+   x.store.hook=async()=>{if(n++===at&&!fired){fired=true;force=h.code;fresh=await x.call({do:'invite',commit:sha('new')},'4.4.4.4')}};await x.call({do:'cancel',token:h.token},'1.1.1.1');x.store.hook=null;if(!fired)break;
+   const alive=fresh.status===200&&(await x.call({do:'poll',token:fresh.body.token})).status===200&&(await x.call({do:'claim',code:fresh.body.code,key:fp()})).status===200;if(!alive||fresh.body.code===h.code)worst+=`invite at step ${at}: ${JSON.stringify(fresh.body)} `}
+  ok('an invitation made while another is being cancelled gets its own code and survives',worst==='',worst);
+  { const x=mk(),h=await invited(x);await x.call({do:'cancel',token:h.token});const leftover=x.store.keys('duo:');ok('after a cancel only the reserved code is left, pointing at nothing',leftover.filter(k=>!k.startsWith('duo:rl:')).every(k=>k.startsWith('duo:code:'))&&(await x.call({do:'claim',code:h.code,key:fp()})).status===404&&!x.store.dump().includes(h.token),leftover.join());x.store.advance(WAIT+1);ok('and that runs out too',x.store.keys('duo:code:').length===0)}
+ }
  { // a counter must never be left without an end
   const x=mk();x.store.failNext='MULTI';const r=await x.call({do:'invite',commit:sha('a')},'3.3.3.3');ok('if counting fails, the request is refused',r.status===503);ok('and no counter is left that lasts forever',x.store.forever().length===0,x.store.forever().join());
   for(let i=0;i<8;i++)await invited(x,'3.3.3.3');ok('counters always have an end',x.store.forever().length===0&&x.store.keys('duo:rl:').length>0,x.store.forever().join());
@@ -118,7 +130,7 @@ async function invited(x,src){const key=fp(),nonce=crypto.randomBytes(16).toStri
   ok('if the store fails, everything is refused',a.status===503&&b2.status===503&&c.status===503);x.store.broken=false;ok('and works again afterwards',(await x.call({do:'poll',token:h.token})).status===200);
  }
  { // codes
-  let i=0;const seq=[Buffer.from('aa'.repeat(16),'hex'),Buffer.from([0,0,0,7]),Buffer.from('bb'.repeat(16),'hex'),Buffer.from([0,0,0,7]),Buffer.from([0,0,0,9])];const x=mk({random:n=>seq[i++]||crypto.randomBytes(n)});
+  const codes=[7,7,9];const x=mk({random:n=>{if(n===4&&codes.length){const b2=Buffer.alloc(4);b2.writeUInt32BE(codes.shift());return b2}return crypto.randomBytes(n)}});
   const a=await x.call({do:'invite',commit:sha('a')}),b2=await x.call({do:'invite',commit:sha('b')});ok('a code in use is never handed out twice',a.body.code==='000007'&&b2.body.code==='000009');
  }
  { // the web address of the service

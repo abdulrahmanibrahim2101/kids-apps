@@ -22,6 +22,7 @@
      simply expires.
      Rate-limit counters hold a salted hash (of the caller's address, or of a token) for one window,
      apart from pairings. The per-token ones are deleted together with the pairing.
+     After a cancel the 6-digit code stays reserved until its time runs out. It points at nothing by then.
 
    Two requests can arrive at the same moment. The record "commit" is what makes a pairing exist:
    cancel deletes it first, and every writer checks it again after writing and takes its own records
@@ -54,24 +55,28 @@ const ok = (body = {}) => ({ status: 200, body: { ok: true, ...body } });
    async multi([[...], [...]]) that runs several as one transaction and returns their replies.
    salt: a secret from the environment, so stored counters never hold a readable address. */
 function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
-  const k = (code, part) => `duo:inv:${code}:${part}`;
-  const get = (code, part) => store.cmd('GET', k(code, part));
-  const alive = async code => !!await get(code, 'commit');
+  // Records are named after a random pairing id, never after the code. The code only points at the id,
+  // so cleaning up one pairing can never touch another that was later given the same code.
+  const k = (id, part) => `duo:inv:${id}:${part}`;
+  const codeKey = code => 'duo:code:' + code;
+  const get = (id, part) => store.cmd('GET', k(id, part));
+  const alive = async id => !!await get(id, 'commit');
   const pollKey = token => 'duo:rl:poll:' + sha(salt + '|' + token).slice(0, 24); // never the token itself
   // write one record of a pairing; if the pairing was cancelled meanwhile, take it back. extra: more keys to take back
-  async function put(code, part, value, { nx = false, extra = [] } = {}) {
-    const ttl = Math.max(1, await store.cmd('TTL', k(code, 'commit')));
-    const args = ['SET', k(code, part), value]; if (nx) args.push('NX'); args.push('EX', ttl);
+  async function put(id, part, value, { nx = false, extra = [] } = {}) {
+    const ttl = Math.max(1, await store.cmd('TTL', k(id, 'commit')));
+    const args = ['SET', k(id, part), value]; if (nx) args.push('NX'); args.push('EX', ttl);
     if (await store.cmd(...args) !== 'OK') return false;
-    if (await alive(code)) return true;
-    await store.cmd('DEL', k(code, part), ...extra);
+    if (await alive(id)) return true;
+    await store.cmd('DEL', k(id, part), ...extra);
     return false;
   }
-  // delete every record of one pairing, both private tokens and their poll counters
-  const wipe = async code => {
-    await store.cmd('DEL', k(code, 'commit')); // first: from here on the pairing does not exist for anyone
-    const tokens = (await Promise.all([get(code, 'htok'), get(code, 'claim')])).filter(Boolean);
-    await store.cmd('DEL', ...PARTS.map(p => k(code, p)), ...tokens.flatMap(t => ['duo:tok:' + t, pollKey(t)]));
+  // Delete every record of one pairing, both private tokens and their poll counters. The code itself is
+  // left to run out: it now points at nothing, and stays reserved meanwhile so no new invitation gets it.
+  const wipe = async id => {
+    await store.cmd('DEL', k(id, 'commit')); // first: from here on the pairing does not exist for anyone
+    const tokens = (await Promise.all([get(id, 'htok'), get(id, 'claim')])).filter(Boolean);
+    await store.cmd('DEL', ...PARTS.map(p => k(id, p)), ...tokens.flatMap(t => ['duo:tok:' + t, pollKey(t)]));
   };
 
   // count one use; false when over the limit. Counters live apart from pairings and expire by themselves.
@@ -81,25 +86,26 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
     return n <= max;
   }
   const rl = (name, id) => `duo:rl:${name}:${id}`;
-  async function who(token) { // -> { code, role } or null
+  async function who(token) { // -> { id, role } or null
     if (typeof token !== 'string' || !HEX32.test(token)) return null;
     const v = await store.cmd('GET', 'duo:tok:' + token);
     if (!v) return null;
-    const [code, role] = v.split('|');
-    return { code, role };
+    const [id, role] = v.split('|');
+    return { id, role };
   }
 
   const actions = {
     async invite(m, src) {
       if (!HEX64.test(m.commit || '')) return NO;
       if (!await allow(rl('create', src), LIMITS.createPerSource) || !await allow(rl('create', 'all'), LIMITS.createOverall)) return BUSY;
-      const token = random(16).toString('hex');
+      const token = random(16).toString('hex'), id = random(12).toString('hex');
       for (let tries = 0; tries < 8; tries++) {
         const code = String(random(4).readUInt32BE() % 1000000).padStart(6, '0');
-        // NX: a code that is in use is never handed out twice
-        if (await store.cmd('SET', k(code, 'commit'), m.commit, 'NX', 'EX', WAIT) !== 'OK') continue;
-        await store.cmd('SET', 'duo:tok:' + token, `${code}|h`, 'EX', WAIT);
-        if (!await put(code, 'htok', token, { extra: ['duo:tok:' + token] })) return NO;
+        // NX: a code that is in use, or still running out, is never handed out twice
+        if (await store.cmd('SET', codeKey(code), id, 'NX', 'EX', WAIT) !== 'OK') continue;
+        await store.cmd('SET', k(id, 'commit'), m.commit, 'EX', WAIT);
+        await store.cmd('SET', 'duo:tok:' + token, `${id}|h`, 'EX', WAIT);
+        if (!await put(id, 'htok', token, { extra: ['duo:tok:' + token] })) return NO;
         return ok({ code, token, wait: WAIT });
       }
       return BUSY;
@@ -108,64 +114,66 @@ function createCore({ store, salt, random = n => crypto.randomBytes(n) }) {
       // counted before anything is looked up, so guessing costs the same whether a code exists or not
       if (!await allow(rl('guess', src), LIMITS.guessPerSource) || !await allow(rl('guess', 'all'), LIMITS.guessOverall)) return BUSY;
       if (!CODE.test(m.code || '') || !KEY.test(m.key || '')) return NO;
-      const commit = await get(m.code, 'commit');
+      const id = await store.cmd('GET', codeKey(m.code));
+      const commit = id && await get(id, 'commit');
       if (!commit) return NO;
       const token = random(16).toString('hex');
       // NX: of two claims at the same moment exactly one wins; the other gets the same "no" as a wrong code
-      if (await store.cmd('SET', k(m.code, 'claim'), token, 'NX', 'EX', TALK) !== 'OK') return NO;
+      if (await store.cmd('SET', k(id, 'claim'), token, 'NX', 'EX', TALK) !== 'OK') return NO;
       // from the claim on, the whole pairing has TALK seconds, however long the invitation had left
-      const host = await get(m.code, 'htok');
-      await store.cmd('EXPIRE', k(m.code, 'commit'), TALK);
-      await store.cmd('EXPIRE', k(m.code, 'htok'), TALK);
+      const host = await get(id, 'htok');
+      await store.cmd('EXPIRE', codeKey(m.code), TALK);
+      await store.cmd('EXPIRE', k(id, 'commit'), TALK);
+      await store.cmd('EXPIRE', k(id, 'htok'), TALK);
       if (host) await store.cmd('EXPIRE', 'duo:tok:' + host, TALK);
-      await store.cmd('SET', k(m.code, 'keyj'), m.key, 'EX', TALK);
-      await store.cmd('SET', 'duo:tok:' + token, `${m.code}|j`, 'EX', TALK);
+      await store.cmd('SET', k(id, 'keyj'), m.key, 'EX', TALK);
+      await store.cmd('SET', 'duo:tok:' + token, `${id}|j`, 'EX', TALK);
       // cancelled while this claim was on its way: take back everything it wrote, and answer like any dead code
-      if (!await alive(m.code)) { await store.cmd('DEL', k(m.code, 'claim'), k(m.code, 'keyj'), 'duo:tok:' + token); return NO; }
+      if (!await alive(id)) { await store.cmd('DEL', k(id, 'claim'), k(id, 'keyj'), 'duo:tok:' + token); return NO; }
       return ok({ token, commit, talk: TALK });
     },
     async reveal(m, src, me) {
       if (!me || me.role !== 'h' || !KEY.test(m.key || '') || !HEX32.test(m.nonce || '')) return NO;
-      const commit = await get(me.code, 'commit');
-      if (!commit || !await get(me.code, 'claim') || sha(m.key + '|' + m.nonce) !== commit) return NO;
-      if (!await put(me.code, 'reveal', m.key + '|' + m.nonce, { nx: true })) return NO;
+      const commit = await get(me.id, 'commit');
+      if (!commit || !await get(me.id, 'claim') || sha(m.key + '|' + m.nonce) !== commit) return NO;
+      if (!await put(me.id, 'reveal', m.key + '|' + m.nonce, { nx: true })) return NO;
       return ok();
     },
     async approve(m, src, me) {
       if (!me) return NO;
-      const { code, role } = me;
-      if (!await get(code, 'reveal')) return NO; // nothing to approve before both keys are known
-      if (!await put(code, role === 'h' ? 'okh' : 'okj', '1')) return NO;
+      const { id, role } = me;
+      if (!await get(id, 'reveal')) return NO; // nothing to approve before both keys are known
+      if (!await put(id, role === 'h' ? 'okh' : 'okj', '1')) return NO;
       return ok();
     },
     async offer(m, src, me) {
       if (!me || typeof m.sdp !== 'string' || !m.sdp || m.sdp.length > LIMITS.sdp) return NO;
-      const { code, role } = me;
+      const { id, role } = me;
       // connection details are taken in only once both adults have approved this exact pair
-      if (!await get(code, 'okh') || !await get(code, 'okj')) return NO;
-      if (!await put(code, role === 'h' ? 'sdph' : 'sdpj', m.sdp, { nx: true })) return NO;
+      if (!await get(id, 'okh') || !await get(id, 'okj')) return NO;
+      if (!await put(id, role === 'h' ? 'sdph' : 'sdpj', m.sdp, { nx: true })) return NO;
       return ok();
     },
     // "I have the other side's description." When both have said so, nothing is left to keep.
     async done(m, src, me) {
       if (!me) return NO;
-      const { code, role } = me, host = role === 'h';
-      if (!await get(code, host ? 'sdpj' : 'sdph')) return NO;
-      if (!await put(code, host ? 'goth' : 'gotj', '1')) return NO;
-      if (await get(code, host ? 'gotj' : 'goth')) await wipe(code);
+      const { id, role } = me, host = role === 'h';
+      if (!await get(id, host ? 'sdpj' : 'sdph')) return NO;
+      if (!await put(id, host ? 'goth' : 'gotj', '1')) return NO;
+      if (await get(id, host ? 'gotj' : 'goth')) await wipe(id);
       return ok();
     },
     async cancel(m, src, me) {
       if (!me) return NO;
-      await wipe(me.code); // the other side then finds nothing left and gets "no"
+      await wipe(me.id); // the other side then finds nothing left and gets "no"
       return ok();
     },
     async poll(m, src, me) {
       if (!me) return NO;
       if (!await allow(pollKey(m.token), LIMITS.pollPerToken)) return BUSY;
-      const { code, role } = me, host = role === 'h';
-      const [commit, claim, keyj, reveal, okh, okj, sdph, sdpj] = await Promise.all(['commit', 'claim', 'keyj', 'reveal', 'okh', 'okj', 'sdph', 'sdpj'].map(p => get(code, p)));
-      if (!commit) return NO; // cancelled, finished or expired
+      const { id, role } = me, host = role === 'h';
+      const [commit, claim, keyj, reveal, okh, okj, sdph, sdpj] = await Promise.all(['commit', 'claim', 'keyj', 'reveal', 'okh', 'okj', 'sdph', 'sdpj'].map(p => get(id, p)));
+      if (!commit) { await store.cmd('DEL', pollKey(m.token)); return NO; } // cancelled, finished or expired: this poll's own counter goes too
       const out = { state: 'waiting' };
       if (claim) { out.state = 'claimed'; if (host) out.key = keyj; }
       if (reveal) {

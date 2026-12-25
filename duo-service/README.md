@@ -12,7 +12,7 @@ Nothing here runs until the owner creates the project on Vercel. The published a
 | Claimed pairing | both link keys, the two approvals, the two connection descriptions (these contain network addresses), the joiner's private token | 2 minutes from the claim |
 | Rate-limit counter | a salted hash of the caller's address or of a token, and a count | one window: 1 or 10 minutes. The per-token ones are deleted with the pairing |
 
-A pairing is deleted at once when either side cancels, and as soon as both sides have confirmed they hold the other's connection description. Until then a description can be fetched again, so a lost answer does not strand a tablet. Anything abandoned expires by itself. A request that is still on its way when a pairing is cancelled takes back whatever it wrote.
+A pairing is deleted at once when either side cancels, and as soon as both sides have confirmed they hold the other's connection description. Until then a description can be fetched again, so a lost answer does not strand a tablet. Anything abandoned expires by itself. Records are named after a random id, not the code; after a cancel the 6-digit code alone stays reserved until its time runs out, pointing at nothing. A request that is still on its way when a pairing is cancelled takes back whatever it wrote.
 
 ## Before it goes live: checks the owner and Claude do together
 
