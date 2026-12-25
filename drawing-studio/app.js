@@ -24,9 +24,9 @@ const store = {
 const settings = Object.assign({ hideLearn: [], hideColor: [], speak: true, sounds: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 
-/* ---------- gallery storage (IndexedDB, falls back to memory) ---------- */
+/* ---------- gallery storage (IndexedDB) ---------- */
 const gallery = (() => {
-  let dbp = null; const mem = new Map();
+  let dbp = null;
   const db = () => dbp || (dbp = new Promise((res, rej) => {
     try {
       const r = indexedDB.open('doodle-studio', 1);
@@ -38,15 +38,16 @@ const gallery = (() => {
     const d = await db();
     return new Promise((res, rej) => {
       const t = d.transaction('art', mode), req = fn(t.objectStore('art'));
-      t.oncomplete = () => res(req.result); t.onerror = () => rej(t.error);
+      t.oncomplete = () => res(req.result); t.onerror = t.onabort = () => rej(t.error);
     });
   };
   const byNew = a => a.sort((x, y) => y.id - x.id);
   return {
-    async add(it) { try { await run('readwrite', s => s.put(it)); return true; } catch { mem.set(it.id, it); return false; } }, // false: kept only until the app closes
-    async all() { let a = []; try { a = await run('readonly', s => s.getAll()); } catch {} return byNew([...a, ...mem.values()]); },
-    async del(id) { mem.delete(id); try { await run('readwrite', s => s.delete(id)); } catch {} },
-    async clear() { mem.clear(); try { await run('readwrite', s => s.clear()); } catch {} },
+    // true only once the tablet has really stored it. A picture that isn't stored is never shown as saved.
+    async add(it) { try { await run('readwrite', s => s.put(it)); return true; } catch { return false; } },
+    async all() { let a = []; try { a = await run('readonly', s => s.getAll()); } catch {} return byNew(a); },
+    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch {} },
+    async clear() { try { await run('readwrite', s => s.clear()); } catch {} },
   };
 })();
 
@@ -70,7 +71,7 @@ const drafts = (() => {
   return {
     async get() { try { return await run('readonly', s => s.get('current')); } catch { return undefined; } },
     // stillWanted is checked at the last moment, so a slow write can't bring back a discarded picture
-    async put(it, stillWanted) { try { await db(); if (stillWanted()) await run('readwrite', s => s.put(it, 'current')); } catch {} },
+    async put(it, stillWanted) { try { await db(); if (stillWanted()) await run('readwrite', s => s.put(it, 'current')); return true; } catch { return false; } },
     async clear() { try { await run('readwrite', s => s.delete('current')); } catch {} },
   };
 })();
@@ -264,7 +265,8 @@ async function leave() {
     const v = await ask('Keep your picture?', 'Do you want to save it in My Pictures first?', [
       { label: 'Keep drawing', value: 'stay' }, { label: 'No thanks', value: 'drop' }, { label: 'Save it!', value: 'save', cls: 'primary' }]);
     if (v === 'stay') return;
-    if (v === 'save') await save(); else forgetDraft();
+    if (v === 'save') { if (!(await save()).stored) return; } // not saved: stay, so the picture isn't lost
+    else forgetDraft();
   }
   if (st.mode === 'free') show('home'); else renderPicker(pickerKind);
 }
@@ -611,27 +613,40 @@ function confetti() {
 }
 
 /* ---------- save ---------- */
+const NOT_SAVED = "I couldn't save this yet";
 async function addToGallery(drawing, mode, lesson) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const x = c.getContext('2d');
-  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(drawing, 0, 0);
-  if (mode === 'color') drawLineArt(x, lesson);
-  const t = document.createElement('canvas'); t.width = 360; t.height = 270;
-  t.getContext('2d').drawImage(c, 0, 0, 360, 270);
-  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  return gallery.add({ id: Date.now(), title: lesson ? lesson.title : 'My drawing', blob, thumb: t.toDataURL('image/jpeg', 0.8) });
+  try {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(drawing, 0, 0);
+    if (mode === 'color') drawLineArt(x, lesson);
+    const t = document.createElement('canvas'); t.width = 360; t.height = 270;
+    t.getContext('2d').drawImage(c, 0, 0, 360, 270);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    if (!blob) return false;
+    return await gallery.add({ id: Date.now(), title: lesson ? lesson.title : 'My drawing', blob, thumb: t.toDataURL('image/jpeg', 0.8) });
+  } catch { return false; }
 }
+// stored: the tablet really has it. same: nothing was drawn meanwhile, and it is still the picture on screen.
 async function save() {
-  const at = edits, { session } = st, stored = await addToGallery(drawC, st.mode, st.lesson);
-  if (edits === at) { // nothing new was drawn while saving
-    st.dirty = false;
-    if (stored) forgetDraft();
+  const { session } = st;
+  for (;;) {
+    const at = edits, stored = await addToGallery(drawC, st.mode, st.lesson);
+    if (stored) {
+      if (edits === at) { st.dirty = false; forgetDraft(); } // nothing new was drawn while saving
+      sfx.pop(); toast('Saved in My Pictures!');
+      return { stored, same: session === st.session && edits === at };
+    }
+    // the picture stays on the paper, and in the unfinished-picture store if that still works
+    if (session !== st.session || $('#studio').hidden || !$('#ask').hidden) { toast(NOT_SAVED + '.'); return { stored, same: false }; }
+    const again = await ask(NOT_SAVED, 'Your picture is still here. Do you want to try again?', [
+      { label: 'Keep drawing', value: false }, { label: 'Try again', value: true, cls: 'primary' }]);
+    if (!again || session !== st.session) return { stored, same: false };
   }
-  sfx.pop(); toast('Saved in My Pictures!');
-  return stored && session === st.session && edits === at; // safely kept, and still the same picture on screen
 }
 async function saveAndOffer() {
-  if (!await save() || !onOwn() || !st.done || $('#studio').hidden || !$('#ask').hidden) return;
+  const r = await save();
+  if (!r.stored || !r.same || !onOwn() || !st.done || $('#studio').hidden || !$('#ask').hidden) return;
   const { lesson, session } = st;
   const v = await ask('Saved!', 'Do you want to draw a different one on blank paper?', [
     { label: 'Not now', value: false }, { label: 'Another one!', value: true, cls: 'primary' }]);
@@ -640,20 +655,22 @@ async function saveAndOffer() {
 $('#save').addEventListener('click', saveAndOffer);
 
 /* ---------- unfinished picture: kept while drawing, offered back when the app opens ---------- */
-let edits = 0, draftTimer = 0, draftGen = 0;
+let edits = 0, draftTimer = 0, draftGen = 0, draftWarned = false;
 function touched() { edits++; st.dirty = true; keepDraftSoon(); }
 function keepDraftSoon() { clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 700); }
-async function keepDraft() {
+async function keepDraft(now = false) {
+  if (active !== null && !now) { keepDraftSoon(); return; } // not in the middle of a line: it would make the pen stutter
   clearTimeout(draftTimer); draftTimer = 0;
   const gen = ++draftGen, { mode, route, step, done, tries } = st, lessonId = st.lesson ? st.lesson.id : null;
   const px = new Uint32Array(dctx.getImageData(0, 0, W, H).data.buffer);
   if (!px.some(v => v !== 0)) { await drafts.clear(); return; } // blank paper: nothing to keep
   // toDataURL, not toBlob: toBlob waits for the browser to be idle (about 1 s), and the app may be closed by then
-  await drafts.put({ mode, lessonId, route, step, done, tries, png: drawC.toDataURL() }, () => gen === draftGen);
+  const kept = await drafts.put({ mode, lessonId, route, step, done, tries, png: drawC.toDataURL() }, () => gen === draftGen);
+  if (!kept && !draftWarned) { draftWarned = true; toast("I can't keep this if the app closes. Tap Save!"); } // say so once
 }
 function forgetDraft() { clearTimeout(draftTimer); draftTimer = 0; draftGen++; return drafts.clear(); }
-document.addEventListener('visibilitychange', () => { if (document.hidden && draftTimer) keepDraft(); });
-addEventListener('pagehide', () => { if (draftTimer) keepDraft(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && draftTimer) keepDraft(true); });
+addEventListener('pagehide', () => { if (draftTimer) keepDraft(true); });
 
 async function offerDraft() {
   const d = await drafts.get();
@@ -661,22 +678,37 @@ async function offerDraft() {
   const pic = new Image();
   try { pic.src = d.png; await pic.decode(); } catch { forgetDraft(); return; }
   const lesson = LESSONS.find(l => l.id === d.lessonId) || null, mode = lesson ? d.mode : 'free';
+  // a grown-up may have hidden this lesson since: the picture is still hers, but the lesson doesn't come back
+  const hidden = lesson && (mode === 'learn' ? settings.hideLearn : settings.hideColor).includes(lesson.id);
   const c = document.createElement('canvas'); c.width = 480; c.height = 360;
   const x = c.getContext('2d');
   x.fillStyle = '#fff'; x.fillRect(0, 0, 480, 360); x.drawImage(pic, 0, 0, 480, 360);
   if (mode === 'color') { x.scale(480 / W, 360 / H); drawLineArt(x, lesson); }
-  const v = await ask('You were making this!', 'Do you want to keep going?', [
-    { label: 'Put it in My Pictures', value: 'keep' }, { label: 'Keep going!', value: 'go', cls: 'primary' }], c.toDataURL());
-  if (v === 'go') {
-    if (mode !== 'free') pickerKind = mode;
-    // a picture kept by an older version has no route: that was the guided lesson
-    await openStudio(mode, lesson, pic, mode === 'learn' && lesson.routes[d.route] ? d.route : 'show', d);
-  } else {
+  const small = c.toDataURL();
+  let v = await ask('You were making this!', 'Do you want to keep going?', [
+    { label: 'Put it in My Pictures', value: 'keep' }, { label: 'Keep going!', value: 'go', cls: 'primary' }], small);
+  while (v === 'keep') {
     const at = edits, stored = await addToGallery(pic, mode, lesson);
-    if (!stored) return;
-    if (edits === at) forgetDraft(); // otherwise a new drawing was started meanwhile, and its draft replaces this one
-    sfx.pop(); toast('Saved in My Pictures!');
+    if (stored) {
+      if (edits === at) forgetDraft(); // otherwise a new drawing was started meanwhile, and its draft replaces this one
+      sfx.pop(); toast('Saved in My Pictures!');
+      return;
+    }
+    if (edits !== at || $('#home').hidden || !$('#ask').hidden) { toast(NOT_SAVED + '.'); return; }
+    v = await ask(NOT_SAVED, 'Your picture is still here. You can try again, or keep going with it.', [
+      { label: 'Try again', value: 'keep' }, { label: 'Keep going!', value: 'go', cls: 'primary' }], small);
   }
+  if (hidden) { // open it as her own picture, with the coloring lines drawn in
+    const full = document.createElement('canvas'); full.width = W; full.height = H;
+    const fx = full.getContext('2d');
+    fx.drawImage(pic, 0, 0);
+    if (mode === 'color') drawLineArt(fx, lesson);
+    await openStudio('free', null, full, 'show', {});
+    return;
+  }
+  if (mode !== 'free') pickerKind = mode;
+  // a picture kept by an older version has no route: that was the guided lesson
+  await openStudio(mode, lesson, pic, mode === 'learn' && lesson.routes[d.route] ? d.route : 'show', d);
 }
 offerDraft();
 
