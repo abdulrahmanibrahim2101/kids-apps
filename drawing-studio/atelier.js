@@ -341,7 +341,7 @@
   const hiddenPages = (() => { try { return (JSON.parse(localStorage.getItem('doodle.settings')) || {}).hideColor || []; } catch { return []; } })();
   const LESSONS = (window.DOODLE_LESSONS || []).filter(l => !hiddenPages.includes(l.id));
   function setPage(id) {
-    st.page = id; lctx.clearRect(0, 0, W, H); barrier.fill(0);
+    st.page = id; st.showLines = true; lctx.clearRect(0, 0, W, H); barrier.fill(0); // a newly chosen page always shows its outline: an unseen outline would still stop the paint
     const lesson = LESSONS.find(l => l.id === id);
     if (lesson) {
       lctx.save(); lctx.scale(W / 1000, W / 1000); lctx.lineCap = lctx.lineJoin = 'round'; lctx.strokeStyle = '#26232e'; lctx.lineWidth = 6;
@@ -430,7 +430,7 @@
         under.dcov[i] = c;
         const a = top.wamt[i] * op1;
         if (a > 0) { under.wcol[j] = top.wcol[j]; under.wcol[j + 1] = top.wcol[j + 1]; under.wcol[j + 2] = top.wcol[j + 2]; under.wamt[i] = a; under.wet[i] = top.wet[i]; }
-        under.hgt[i] = Math.min(3, under.hgt[i] * op0 + top.hgt[i] * op1);
+        under.hgt[i] = under.hgt[i] * op0 + top.hgt[i] * op1; // the full sum, so ridges and shadows stay exactly as they were
       }
       under.opacity = 1;
       forget(top); forget(under); layers.splice(cur, 1); cur--; bind(layers[cur]); return changedLook();
@@ -466,27 +466,81 @@
       const tx = db.transaction('art', 'readwrite'), rq = tx.objectStore('art').add(rec);
       let taken = false;
       rq.onerror = e => { if (rq.error && rq.error.name === 'ConstraintError') { taken = true; e.preventDefault(); e.stopPropagation(); } };
-      tx.oncomplete = () => { if (!taken) res(); else if (tries > 1) addArt(db, { ...rec, id: rec.id + 1 }, tries - 1).then(res, rej); else rej(new Error('no free number')); };
+      tx.oncomplete = () => { if (!taken) res(rec.id); else if (tries > 1) addArt(db, { ...rec, id: rec.id + 1 }, tries - 1).then(res, rej); else rej(new Error('no free number')); };
       tx.onerror = tx.onabort = () => rej(tx.error);
     });
   }
+  /* The painting itself, with its layers, is kept beside the flat picture so it can be opened again and worked on.
+     It lives in a store of its own ('doodle-paintings'), under the same number as the picture in My Pictures.
+     Each layer is packed small: eleven bytes a spot, then squeezed, so an ordinary painting takes well under a megabyte. */
+  const HMAX = 8, BYTES = 11;
+  function pack(l) {
+    const u = new Uint8Array(N * BYTES), q = v => SRGB[v <= 0 ? 0 : v >= 1 ? 2048 : (v * 2048) | 0], b = v => v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
+    for (let i = 0, j = 0, o = 0; i < N; i++, j += 3, o += BYTES) {
+      u[o] = q(l.dcol[j]); u[o + 1] = q(l.dcol[j + 1]); u[o + 2] = q(l.dcol[j + 2]); u[o + 3] = b(l.dcov[i]);
+      u[o + 4] = q(l.wcol[j]); u[o + 5] = q(l.wcol[j + 1]); u[o + 6] = q(l.wcol[j + 2]); u[o + 7] = b(l.wamt[i]); u[o + 8] = b(l.wet[i]);
+      const h = Math.max(0, Math.min(65535, Math.round(l.hgt[i] / HMAX * 65535))); u[o + 9] = h >> 8; u[o + 10] = h & 255;
+    }
+    return u;
+  }
+  const LIN = new Float32Array(256); for (let i = 0; i < 256; i++) LIN[i] = toLin(i);
+  function unpack(u, l) {
+    if (u.length !== N * BYTES) throw new Error('not a layer');
+    for (let i = 0, j = 0, o = 0; i < N; i++, j += 3, o += BYTES) {
+      l.dcol[j] = LIN[u[o]]; l.dcol[j + 1] = LIN[u[o + 1]]; l.dcol[j + 2] = LIN[u[o + 2]]; l.dcov[i] = u[o + 3] / 255;
+      l.wcol[j] = LIN[u[o + 4]]; l.wcol[j + 1] = LIN[u[o + 5]]; l.wcol[j + 2] = LIN[u[o + 6]]; l.wamt[i] = u[o + 7] / 255; l.wet[i] = u[o + 8] / 255;
+      l.hgt[i] = (u[o + 9] << 8 | u[o + 10]) / 65535 * HMAX;
+    }
+  }
+  const squeeze = async u => typeof CompressionStream === 'function' ? { gz: true, data: await new Response(new Blob([u]).stream().pipeThrough(new CompressionStream('gzip'))).blob() } : { gz: false, data: new Blob([u]) };
+  const unsqueeze = async r => new Uint8Array(await (r.gz ? new Response(r.data.stream().pipeThrough(new DecompressionStream('gzip'))) : new Response(r.data)).arrayBuffer());
+  const paintingsDb = () => new Promise((res, rej) => { const r = indexedDB.open('doodle-paintings', 1); r.onupgradeneeded = () => r.result.createObjectStore('layers', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  async function keepLayers(id, snap) {
+    const rec = { id, v: 1, page: snap.page, showLines: snap.showLines, cur: snap.cur, layers: [] };
+    for (const l of snap.layers) rec.layers.push({ name: l.name, visible: l.visible, opacity: l.opacity, ...await squeeze(l.packed) });
+    const db = await paintingsDb();
+    try { await new Promise((res, rej) => { const tx = db.transaction('layers', 'readwrite'); tx.objectStore('layers').put(rec); tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); }); } finally { db.close(); }
+  }
+  async function openPainting(id) {
+    const db = await paintingsDb(); let rec;
+    try { rec = await new Promise((res, rej) => { const q = db.transaction('layers').objectStore('layers').get(id); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); } finally { db.close(); }
+    if (!rec || rec.v !== 1 || !Array.isArray(rec.layers) || !rec.layers.length || rec.layers.length > MAX_LAYERS) return false;
+    const made = []; layerNo = 0;
+    for (const r of rec.layers) { const l = makeLayer(); unpack(await unsqueeze(r), l); l.name = String(r.name).slice(0, 20); l.visible = r.visible !== false; l.opacity = Math.max(0.1, Math.min(1, +r.opacity || 1)); made.push(l); }
+    layers.length = 0; layers.push(...made); cur = Math.max(0, Math.min(layers.length - 1, rec.cur | 0)); bind(layers[cur]);
+    $('#page').value = LESSONS.some(l => l.id === rec.page) ? rec.page : ''; setPage($('#page').value); st.showLines = rec.showLines !== false;
+    undo.length = 0; $('#undo').disabled = true; painted = true; rev++; savedRev = rev; showLayers(); touch(0, 0, W - 1, H - 1);
+    return true;
+  }
+
   let saving = false;
   $('#save').addEventListener('click', async () => {
-    if (saving) return; saving = true;
+    if (saving || active !== null) return; saving = true;
     const at = rev; // what is saved is the painting as it is now; strokes made while saving stay unsaved
     touch(0, 0, W - 1, H - 1); render();
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(view, 0, 0); if (st.showLines) x.drawImage(lines, 0, 0); // a hidden outline, like a hidden layer, is not in the picture
     const t = document.createElement('canvas'); t.width = 360; t.height = 270; t.getContext('2d').drawImage(c, 0, 0, 360, 270);
+    let snap = null; try { snap = { page: st.page, showLines: st.showLines, cur, layers: layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, packed: pack(l) })) }; } catch {} // every layer, hidden ones too, as they are at this moment
+    let stored = false;
     try {
       const blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!blob) throw 0;
       const db = await new Promise((res, rej) => { const r = indexedDB.open('doodle-studio', 1); r.onupgradeneeded = () => r.result.createObjectStore('art', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-      try { await addArt(db, { id: Date.now(), title: 'Painting', blob, thumb: t.toDataURL('image/jpeg', 0.8) }); } finally { db.close(); }
+      let id; try { id = await addArt(db, { id: Date.now(), title: 'Painting', blob, thumb: t.toDataURL('image/jpeg', 0.8) }); } finally { db.close(); }
+      stored = true;
+      if (!snap) throw 0;
+      await keepLayers(id, snap);
       savedRev = at; say('Saved in My Pictures');
-    } catch { say('This could not be saved yet. Your painting is still here.'); }
+    } catch {
+      // The painting counts as saved only when its layers are kept too. Otherwise it stays unsaved, and she is asked before it is wiped.
+      say(stored ? 'The picture is in My Pictures, but its layers could not be kept. Your painting is still here.' : 'This could not be saved yet. Your painting is still here.');
+    }
     saving = false;
   });
 
   setBrush('oil'); setColor(hexLin('#2a3fb0'), 'Ultramarine'); setPage(''); touch(0, 0, W - 1, H - 1);
+  // "Keep painting" in My Pictures leaves the picture's number here. It is read once and forgotten.
+  { let id = null; try { id = sessionStorage.getItem('doodle.paint.open'); sessionStorage.removeItem('doodle.paint.open'); } catch {}
+    if (id && /^\d{1,16}$/.test(id)) openPainting(+id).then(ok => { if (!ok) say('That painting could not be opened with its layers.'); }, () => say('That painting could not be opened with its layers.')); }
   // for the tests: paint without a hand
-  window.ATELIER = { st, unsaved, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
+  window.ATELIER = { st, unsaved, openPainting, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
 })();

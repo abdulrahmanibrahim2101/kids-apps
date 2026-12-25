@@ -25,6 +25,16 @@ const settings = Object.assign({ hideLearn: [], hideColor: [], speak: true, soun
 const saveSettings = () => store.set('settings', settings);
 
 /* ---------- gallery storage (IndexedDB) ---------- */
+// A picture made in the Paint Studio also has its layers kept, in a store of their own, under the picture's number.
+// This app only needs to know whether they exist, and to delete them together with the picture.
+const paintings = (() => {
+  const open = () => new Promise((res, rej) => { const r = indexedDB.open('doodle-paintings', 1); r.onupgradeneeded = () => r.result.createObjectStore('layers', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const run = async (mode, fn) => { const d = await open(); try { return await new Promise((res, rej) => { const t = d.transaction('layers', mode), q = fn(t.objectStore('layers')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error); }); } finally { d.close(); } };
+  return {
+    async has(id) { try { return (await run('readonly', s => s.count(id))) > 0; } catch { return false; } },
+    async forget(id) { try { await run('readwrite', s => id === undefined ? s.clear() : s.delete(id)); } catch {} },
+  };
+})();
 const gallery = (() => {
   let dbp = null;
   const db = () => dbp || (dbp = new Promise((res, rej) => {
@@ -46,8 +56,8 @@ const gallery = (() => {
     // true only once the tablet has really stored it. A picture that isn't stored is never shown as saved.
     async add(it) { try { await run('readwrite', s => s.put(it)); return true; } catch { return false; } },
     async all() { let a = []; try { a = await run('readonly', s => s.getAll()); } catch {} return byNew(a); },
-    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch {} },
-    async clear() { try { await run('readwrite', s => s.clear()); } catch {} },
+    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch {} await paintings.forget(id); },
+    async clear() { try { await run('readwrite', s => s.clear()); } catch {} await paintings.forget(); },
   };
 })();
 
@@ -799,8 +809,11 @@ function openViewer(it) {
   if (viewURL) URL.revokeObjectURL(viewURL);
   viewURL = URL.createObjectURL(it.blob);
   $('#viewImg').src = viewURL;
+  $('#viewPaint').hidden = true; // offered only for a painting whose layers were kept, and only while the Paint Studio is shown
+  if (settings.atelier) paintings.has(it.id).then(yes => { if (viewing === it) $('#viewPaint').hidden = !yes; });
   $('#viewer').hidden = false;
 }
+$('#viewPaint').addEventListener('click', () => { try { sessionStorage.setItem('doodle.paint.open', String(viewing.id)); } catch {} location.href = 'atelier.html'; });
 const closeViewer = () => { $('#viewer').hidden = true; };
 $('#viewClose').addEventListener('click', closeViewer);
 $('#viewDelete').addEventListener('click', async () => {
