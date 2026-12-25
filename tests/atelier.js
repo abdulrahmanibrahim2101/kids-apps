@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep>
+// Usage: node atelier.js <paint|page|keep|door>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -76,7 +76,6 @@ if(G==='page'){
  // phones
  for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.goto(U+'atelier.html');await p.waitForTimeout(300);const r=await A(()=>{const s=document.getElementById('stage').getBoundingClientRect(),cut=[];for(const e of document.querySelectorAll('.top button,.top a,.brush')){const q=e.getBoundingClientRect();if(q.width&&(q.right>innerWidth+1||q.bottom>innerHeight+1||q.left<-1||q.top<-1)){let a=e.parentElement,sc=false;for(;a&&a!==document.body;a=a.parentElement)if(/auto|scroll/.test(getComputedStyle(a).overflowX+getComputedStyle(a).overflowY))sc=true;if(!sc)cut.push(e.id||e.className)}}return{cut,fit:s.left>=0&&s.top>=0&&s.right<=innerWidth+1&&s.bottom<=innerHeight+1,ratio:s.width/s.height,share:s.width*s.height/(innerWidth*innerHeight),side:document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: the canvas is whole and 4 by 3, nothing is cut off`,r.fit&&Math.abs(r.ratio-4/3)<.02&&!r.cut.length&&!r.side&&r.share>.2,JSON.stringify(r));await p.screenshot({path:`${T}/atelier-${w}x${h}.png`})}
  ok('the Atelier fetches nothing from anywhere but the app itself, not even a font',own.every(u=>u.startsWith(U)||u.startsWith('data:')||u.startsWith('blob:')),own.filter(u=>!u.startsWith(U)).join());
- const app=fs.readFileSync(path.join(NEW,'index.html'),'utf8')+fs.readFileSync(path.join(NEW,'app.js'),'utf8');ok('the app she uses does not link to the prototype',!/atelier/i.test(app));
 }
 if(G==='keep'){
  await p.selectOption('#page','sun');ok('choosing an outline on an untouched sheet is not unsaved work',!await A(()=>ATELIER.unsaved()));await p.selectOption('#page','');
@@ -107,5 +106,25 @@ if(G==='keep'){
  const a1=await at(250,230),a2=await at(350,230);ok('Undo after Dry does not make part of a dried stripe wet again',a1.wet===0&&a1.wetCoat===0&&a2.wet===0&&a1.cover>.5,JSON.stringify([a1,a2]));
  // the saved picture has no dark frame
  await p.waitForTimeout(200);const edge=await A(()=>{const d=document.getElementById('paint').getContext('2d').getImageData(0,0,1200,900).data,at=(x,y)=>d[(y*1200+x)*4];return[at(0,40),at(1,40),at(1199,40),at(600,0),at(600,899),at(0,0),at(1199,899)]});ok('the outermost rows and columns are paper, not black',edge.every(v=>v>200),edge.join());
+}
+if(G==='door'){
+ // the way in from the home screen, the way back, the grown-ups switch, hidden pages, and working with no internet
+ await p.setViewportSize({width:1280,height:800});await p.goto(U);await p.waitForTimeout(400);
+ ok('the home screen has a Paint Studio card',await p.isVisible('#openAtelier')&&/Paint Studio/.test(await p.textContent('#openAtelier')));
+ await p.click('#openAtelier');await p.waitForURL(/atelier\.html/);await p.waitForTimeout(300);ok('the card opens the Paint Studio',await p.isVisible('#stage'));
+ await p.click('.back');await p.waitForTimeout(400);ok('Back returns to the home screen',await p.isVisible('#home')&&!/atelier/.test(p.url()));
+ ok('the only way out of the Paint Studio is back into the app',await (async()=>{await p.goto(U+'atelier.html');const l=await A(()=>[...document.querySelectorAll('a[href],form[action],iframe,link[href],script[src]')].map(e=>e.getAttribute('href')||e.getAttribute('src')||e.getAttribute('action')));return l.every(h=>!/^(https?:)?\/\//.test(h))&&l.includes('./')})());
+ // a grown-up can hide it
+ await p.goto(U);await p.waitForTimeout(300);await A(()=>{const s=JSON.parse(localStorage.getItem('doodle.settings')||'{}');s.atelier=false;s.hideColor=['sun'];localStorage.setItem('doodle.settings',JSON.stringify(s))});await p.reload();await p.waitForTimeout(300);
+ ok('with the grown-ups switch off, the card is gone and the four cards are as before',!await p.isVisible('#openAtelier')&&await A(()=>!document.querySelector('.cards').classList.contains('five'))&&await p.locator('.card:visible').count()===4);
+ await p.goto(U+'atelier.html');await p.waitForTimeout(300);const pages=await A(()=>[...document.querySelectorAll('#page option')].map(o=>o.value));ok('a coloring page switched off by a grown-up is not offered in the Paint Studio',!pages.includes('sun')&&pages.includes('butterfly'),pages.join());
+ await A(()=>localStorage.removeItem('doodle.settings'));
+ ok('the grown-ups area has the switch, on by default',await (async()=>{await p.goto(U);await p.waitForTimeout(300);return await A(()=>!!document.getElementById('optAtelier'))&&await p.isVisible('#openAtelier')})());
+ const sw=fs.readFileSync(path.join(NEW,'sw.js'),'utf8');ok('the Paint Studio files are in the offline list',['atelier.html','atelier.css','atelier.js'].every(f=>sw.split('FILES')[1].split(';')[0].includes(`'${f}'`)));
+ // with no internet, after one visit to the app
+ const cx2=await b.newContext({viewport:{width:1280,height:800}});const q=await cx2.newPage();q.on('pageerror',e=>errs.push(e.message));await q.goto(U);await q.waitForFunction(()=>navigator.serviceWorker&&navigator.serviceWorker.controller,null,{timeout:15000}).catch(()=>{});await q.waitForTimeout(800);await cx2.setOffline(true);
+ await q.click('#openAtelier');await q.waitForURL(/atelier\.html/).catch(()=>{});await q.waitForTimeout(600);ok('with no internet the Paint Studio still opens',await q.isVisible('#stage').catch(()=>false)&&await q.evaluate(()=>!!window.ATELIER&&document.querySelectorAll('.brush').length===7).catch(()=>false));
+ const bb=await q.locator('#stage').boundingBox();await q.mouse.move(bb.x+100,bb.y+100);await q.mouse.down();await q.mouse.move(bb.x+300,bb.y+160,{steps:8});await q.mouse.up();ok('and paints',await q.evaluate(()=>ATELIER.sample(240,170).cover>.3||ATELIER.unsaved()));await cx2.close();
+ for(const [w,h] of [[1280,800],[800,1280],[384,824],[824,384],[360,640],[640,360],[412,915],[915,412]]){await p.setViewportSize({width:w,height:h});await p.goto(U);await p.waitForTimeout(300);const r=await A(()=>{const cut=[];for(const e of document.querySelectorAll('#home .card,#home .lockbtn,#home .logo,#home .hello')){const q=e.getBoundingClientRect();if(q.width&&(q.right>innerWidth+1||q.bottom>innerHeight+1||q.left<-1||q.top<-1))cut.push(e.className)}const c=document.getElementById('openAtelier').getBoundingClientRect();return{cut,tap:Math.min(c.width,c.height),scroll:document.documentElement.scrollHeight>innerHeight+1||document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: all five cards fit and the new one is big enough to tap`,!r.cut.length&&!r.scroll&&r.tap>=44,JSON.stringify(r));await p.screenshot({path:`${T}/home-${w}x${h}.png`})}
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});

@@ -21,7 +21,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('doodle.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('doodle.' + k, JSON.stringify(v)); } catch {} },
 };
-const settings = Object.assign({ hideLearn: [], hideColor: [], speak: true, sounds: true }, store.get('settings', {}));
+const settings = Object.assign({ hideLearn: [], hideColor: [], speak: true, sounds: true, atelier: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 
 /* ---------- gallery storage (IndexedDB) ---------- */
@@ -840,13 +840,18 @@ async function renderParent() {
     if (!i.checked) arr.push(i.dataset.id);
     settings[i.dataset.k] = arr; saveSettings();
   }));
-  $('#optSpeak').checked = settings.speak; $('#optSounds').checked = settings.sounds;
+  $('#optSpeak').checked = settings.speak; $('#optSounds').checked = settings.sounds; $('#optAtelier').checked = settings.atelier;
   const n = (await gallery.all()).length;
   $('#galleryCount').textContent = n ? `${n} saved picture${n === 1 ? '' : 's'} on this tablet.` : 'No pictures yet.';
   show('parent');
 }
 $('#optSpeak').addEventListener('change', e => { settings.speak = e.target.checked; saveSettings(); });
 $('#optSounds').addEventListener('change', e => { settings.sounds = e.target.checked; saveSettings(); });
+// The Paint Studio is another page of this same app, kept on the tablet like the rest. A grown-up can hide its card.
+const showAtelier = () => { $('#openAtelier').hidden = !settings.atelier; $('.cards').classList.toggle('five', settings.atelier); };
+$('#optAtelier').addEventListener('change', e => { settings.atelier = e.target.checked; saveSettings(); showAtelier(); });
+$('#openAtelier').addEventListener('click', () => { location.href = 'atelier.html'; });
+showAtelier();
 $('#downloadAll').addEventListener('click', async () => {
   const items = await gallery.all();
   for (const it of items) {

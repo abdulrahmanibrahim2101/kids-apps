@@ -150,7 +150,7 @@ Known limits of the prototype: one paint layer, no zoom, twelve undo steps, the 
 | A4 | More brushes | Flat, fan, fine round, sponge, spray, marker, pencil and charcoal, each with a few settings. Watercolor that runs and blooms on wet paper | Not started |
 | A5 | Light and surface | Move the light, choose canvas, linen or watercolor paper, matte or glossy, how strongly thick paint shows | Not started |
 | A6 | Pages for grown-ups | Original, more intricate coloring pages, and a reference photo beside the canvas that never leaves the device | Not started |
-| A7 | A place in the app | A calm entry to the Atelier from the home screen, open to the child too, the Atelier in the offline cache, a way back that a child can find, and words a seven-year-old can read | Not started |
+| A7 | A place in the app | A calm entry to the Atelier from the home screen, open to the child too, the Atelier in the offline cache, a way back that a child can find, and words a seven-year-old can read. A grown-up can switch the card off, and coloring pages they hid stay hidden there | In review |
 | A8 | Keepsakes | Replay a painting stroke by stroke, and export it at full size | Not started |
 
 ## Decided by the owner (2026-12-25)
