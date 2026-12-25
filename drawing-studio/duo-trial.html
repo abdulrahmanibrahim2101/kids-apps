@@ -27,12 +27,16 @@
   <section id="intro" class="box">
     <p><b>Before you start, this is what is shared:</b></p>
     <ul>
-      <li>The other device you approve learns this device's network address.</li>
-      <li>The pairing service (run by this family) sees the 6-digit code and the connection details, which include both network addresses, for at most a few minutes.</li>
-      <li>A public address-lookup server (<span id="stunName"></span>) sees this device's network address.</li>
-      <li>No names, pictures or messages are sent anywhere.</li>
+      <li><b>The other device</b> you approve learns this device's network address.</li>
+      <li><b>The pairing service</b> is run by this family on Vercel, and keeps its short-lived records at Upstash. It sees the 6-digit code, and after both of you approve, the connection details, which include both network addresses.</li>
+      <li><b>How long it keeps them:</b> an unused code, up to 10 minutes. A pairing in progress, up to 2 minutes from the moment the other side joins. Both are deleted as soon as you connect or either of you stops. Only the used-up code number stays set aside until its 10 minutes are over, so that nobody else is given it.</li>
+      <li><b>Not yet known:</b> how long Vercel and Upstash keep their own technical logs of these requests, which include network addresses. This has not been checked yet.</li>
+      <li><b>An address-lookup server</b> (<span id="stunName"></span>, run by Cloudflare) sees this device's network address. How long it keeps that has not been checked yet either.</li>
+      <li>No names, pictures, drawings or messages are sent anywhere.</li>
     </ul>
     <p>Do this while you are talking to the other grown-up, on a call or in the same room.</p>
+    <label for="svc"><b>Address of the test service</b> <small>(the owner has it; it is not kept on this device)</small></label>
+    <input id="svc" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-size:1rem;letter-spacing:0;width:100%;text-align:left;margin:.3rem 0 .8rem">
     <label class="row"><input type="checkbox" id="agree" style="width:1.4rem;height:1.4rem"> I understand</label>
   </section>
 
@@ -54,7 +58,6 @@
     <p id="result" class="dim"></p>
   </section>
 
-  <p id="notset" class="box" hidden>Duo is not set up yet, so there is nothing to test. Nothing was sent.</p>
 </main>
 <script src="duo-config.js"></script>
 <script src="duo-link.js"></script>

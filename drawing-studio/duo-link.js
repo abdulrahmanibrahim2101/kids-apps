@@ -42,28 +42,48 @@
 
   /* role: 'host' or 'join'. service: the pairing service's address. code: needed to join.
      onState(state) reports progress. States: 'starting', 'code' (host: show state.code), 'waiting',
-     'check' (show state.words, then call approve() or cancel()), 'approved', 'connecting',
+     'lastlook' (host: the code has run out, hide it), 'check' (show state.words, then call approve() or cancel()),
+     'approved', 'connecting',
      'connected' (state.ms, state.channel), 'ended' (state.why). */
-  function start({ role, service, code = '', stun = [], onState, pollMs = 1000 }) {
+  function start({ role, service, code = '', stun = [], onState, pollMs = 1000, askMs = 8000 }) {
     const host = role === 'host';
-    let token = '', pc = null, channel = null, over = false, timer = 0, busy = false, deadline = 0, t0 = 0;
+    let token = '', pc = null, channel = null, over = false, timer = 0, clock = 0, busy = false, deadline = 0, t0 = 0;
     let myKey = '', theirKey = '', nonce = '', commit = '', approved = false, sentOffer = false, wait = pollMs;
+    let wantApprove = false, lastLook = 0, linked = false, open = false;
     const say = (name, extra = {}) => { if (!over || name === 'ended') onState({ name, ...extra }); };
 
-    async function call(body) { // one request at a time, body only, never cached
-      const r = await fetch(service, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
-      let j = null; try { j = await r.json(); } catch {}
-      return { status: r.status, body: j || {} };
+    async function call(body) { // body only, never cached, and never left hanging: a request that stalls is given up
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), askMs);
+      try {
+        const r = await fetch(service, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: stop.signal });
+        let j = null; try { j = await r.json(); } catch {}
+        return { status: r.status, body: j || {} };
+      } finally { clearTimeout(t); }
     }
-    function end(why, tellService = true) {
+    // Whatever ends the pairing, the service is asked to wipe it if this tablet still holds a token.
+    // A failed request does not prove the record is gone, so it is never taken as "already cleaned".
+    function end(why) {
       if (over) return;
-      over = true; clearTimeout(timer);
+      over = true; clearTimeout(timer); clearInterval(clock);
       document.removeEventListener('visibilitychange', hidden);
       try { if (channel) channel.close(); } catch {}
       try { if (pc) pc.close(); } catch {}
-      if (tellService && token) call({ do: 'cancel', token }).catch(() => {});
+      if (token) call({ do: 'cancel', token }).catch(() => {});
       token = '';
       say('ended', { why });
+    }
+    // The clock runs by itself, so a stalled request cannot keep a dead pairing on the screen.
+    function tick() {
+      if (over || open || !deadline || Date.now() <= deadline) return;
+      if (linked) return end('no-direct-link');
+      if (host && !theirKey && !lastLook) {
+        // The code has run out, but a partner may have claimed it in its last second, and the service gives
+        // such a pair two more minutes. So: stop showing the code, and ask once more before cancelling.
+        lastLook = 1; deadline = Date.now() + askMs * 2 + 4000; say('lastlook');
+        if (!busy) { clearTimeout(timer); loop(0); }
+        return;
+      }
+      end('timeout');
     }
     // going to the background ends pairing; a link that is already open is closed too. Rejoining needs a new invitation.
     function hidden() { if (document.hidden) end('left'); }
@@ -77,32 +97,43 @@
     }
     function watch(ch) {
       channel = ch;
-      ch.onopen = () => { clearTimeout(timer); say('connected', { ms: Math.round(performance.now() - t0), channel: ch }); };
-      ch.onclose = () => end('closed', false);
-      pc.onconnectionstatechange = () => { if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) end(pc.connectionState === 'failed' ? 'no-direct-link' : 'closed', false); };
+      ch.onopen = () => { open = true; clearInterval(clock); say('connected', { ms: Math.round(performance.now() - t0), channel: ch }); };
+      ch.onclose = () => end('closed');
+      pc.onconnectionstatechange = () => { if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) end(pc.connectionState === 'failed' ? 'no-direct-link' : 'closed'); };
     }
     async function makeLink(cert) {
       pc = new RTCPeerConnection({ certificates: [cert], iceServers: stun.length ? [{ urls: stun }] : [] });
       t0 = performance.now();
     }
+    const refused = r => end(r.status === 404 ? 'gone' : 'service');
 
+    // One ordinary request at a time: each turn of the loop is either the approval or a poll, never both.
     async function step(cert) {
       if (over || busy) return;
-      if (Date.now() > deadline) return end('timeout');
       busy = true;
       try {
+        if (wantApprove) {
+          wantApprove = false;
+          const r = await call({ do: 'approve', token });
+          if (!over && r.status !== 200) refused(r);
+          return;
+        }
+        const final = lastLook === 1; if (final) lastLook = 2;
         const r = await call({ do: 'poll', token });
         if (over) return;
-        if (r.status === 429) { wait = Math.min(wait * 2, 8000); return; }
-        if (r.status !== 200) return end(r.status === 404 ? 'gone' : 'service', false);
+        if (r.status === 429 && !final) { wait = Math.min(wait * 2, 8000); return; }
+        if (r.status !== 200) return final ? end('timeout') : refused(r);
         const s = r.body;
-        if (s.state === 'waiting') { wait = Math.min(wait * 1.3, 4000); return; } // slow down while nobody has joined
+        if (s.state === 'waiting') {
+          if (final) return end('timeout');
+          wait = Math.min(wait * 1.3, 4000); return; // slow down while nobody has joined
+        }
         wait = pollMs;
         if (s.state === 'claimed' && host && !theirKey) {
           theirKey = s.key;
           deadline = Date.now() + 120000; // from the claim on, the pairing has two minutes
           const ok = await call({ do: 'reveal', token, key: myKey, nonce });
-          if (ok.status !== 200) return end('gone', false);
+          if (!over && ok.status !== 200) refused(ok);
           return;
         }
         if ((s.state === 'check' || s.state === 'approved' || s.state === 'ready') && !theirKey) {
@@ -122,7 +153,9 @@
             sentOffer = true; say('connecting');
             await makeLink(cert); watch(pc.createDataChannel('duo', { ordered: true }));
             await pc.setLocalDescription(await pc.createOffer()); await gathered();
-            if ((await call({ do: 'offer', token, sdp: pc.localDescription.sdp })).status !== 200) return end('gone', false);
+            if (over) return;
+            const o = await call({ do: 'offer', token, sdp: pc.localDescription.sdp });
+            if (!over && o.status !== 200) refused(o);
             return;
           }
           if (s.state === 'ready' && !pc?.remoteDescription) {
@@ -132,58 +165,72 @@
             else {
               say('connecting'); await makeLink(cert);
               pc.ondatachannel = e => watch(e.channel);
-              pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') end('no-direct-link', false); };
+              pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') end('no-direct-link'); };
               await pc.setRemoteDescription({ type: 'offer', sdp: s.sdp });
               await pc.setLocalDescription(await pc.createAnswer()); await gathered();
-              if ((await call({ do: 'offer', token, sdp: pc.localDescription.sdp })).status !== 200) return end('gone', false);
+              if (over) return;
+              // the link may open while this request is still on its way; the clock below takes that into account
+              linked = true; deadline = Date.now() + 30000 + askMs;
+              const o = await call({ do: 'offer', token, sdp: pc.localDescription.sdp });
+              if (over) return;
+              if (o.status !== 200) return refused(o);
             }
+            if (over) return;
             const t = token; token = ''; // pairing is finished: the service is told, and never asked again
             call({ do: 'done', token: t }).catch(() => {});
-            deadline = Date.now() + 30000;
-            timer = setTimeout(() => end('no-direct-link', false), 30000);
+            linked = true; if (!open) deadline = Date.now() + 30000; // the clock ends it if the link never opens
             return 'linked';
           }
         }
-      } catch { return end('service', false); }
+      } catch { end('service'); }
       finally { busy = false; }
     }
-    function loop(cert) {
+    function loop(ms = wait) {
       if (over) return;
-      timer = setTimeout(async () => { if (await step(cert) !== 'linked') loop(cert); }, wait);
+      timer = setTimeout(async () => { if (await step(theCert) !== 'linked') loop(); }, ms);
     }
+    let theCert = null;
 
     (async () => {
       try {
         say('starting');
         document.addEventListener('visibilitychange', hidden);
-        const cert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+        const cert = theCert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+        if (over) return;
         const fp = cert.getFingerprints().find(f => f.algorithm === 'sha-256');
         myKey = 'sha-256 ' + fp.value.toUpperCase();
+        // Stop or the background may end the session while the first request is on its way. Whatever it
+        // brings back is then cancelled at once, so no invitation or claim is left behind.
+        const late = r => { if (r.status === 200 && r.body.token) call({ do: 'cancel', token: r.body.token }).catch(() => {}); };
         if (host) {
           nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
           const r = await call({ do: 'invite', commit: await sha(myKey + '|' + nonce) });
-          if (r.status !== 200) return end(r.status === 429 ? 'busy' : 'service', false);
+          if (over) return late(r);
+          if (r.status !== 200) return end(r.status === 429 ? 'busy' : 'service');
           token = r.body.token; code = r.body.code; deadline = Date.now() + r.body.wait * 1000;
           say('code', { code, seconds: r.body.wait });
         } else {
           const r = await call({ do: 'claim', code, key: myKey });
-          if (r.status !== 200) return end(r.status === 404 ? 'bad-code' : r.status === 429 ? 'busy' : 'service', false);
+          if (over) return late(r);
+          if (r.status !== 200) return end(r.status === 404 ? 'bad-code' : r.status === 429 ? 'busy' : 'service');
           token = r.body.token; commit = r.body.commit; deadline = Date.now() + r.body.talk * 1000;
           say('waiting');
         }
-        loop(cert);
-      } catch { end('service', false); }
+        clock = setInterval(tick, 500);
+        loop();
+      } catch { end('service'); }
     })();
 
     return {
-      // the grown-up has compared the words with the other grown-up
-      async approve() {
+      // The grown-up has compared the words with the other grown-up. The approval waits its turn in the
+      // request loop, and is dropped if the session is stopped or goes to the background first.
+      approve() {
         if (over || approved || !theirKey) return;
-        approved = true; say('approved', { theirs: false });
-        try { if ((await call({ do: 'approve', token })).status !== 200) end('gone', false); } catch { end('service', false); }
+        approved = true; wantApprove = true; say('approved', { theirs: false });
+        if (!busy) { clearTimeout(timer); loop(0); }
       },
-      cancel() { end('cancelled'); },        // before the link is open
-      stop() { end('stopped', false); },     // closes an open link at once
+      cancel() { end('cancelled'); },   // before the link is open
+      stop() { end('stopped'); },       // closes an open link at once
     };
   }
 

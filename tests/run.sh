@@ -16,7 +16,7 @@ elif [ "$1" = service ]; then
 elif [ "$1" = phone ]; then
   P=; for z in "384 824" "824 384" "360 640" "640 360" "412 915" "915 412"; do go phone.js $z & P="$P $!"; done; wait $P
 elif [ "$1" = trial ]; then
-  P=; for g in flow refuse; do go trial.js $g x & P="$P $!"; done; wait $P
+  P=; for g in flow refuse edge slow; do go trial.js $g x & P="$P $!"; done; wait $P
 elif [ "$1" = leaks ]; then
   P=; for g in pages finish; do for o in land port; do go leaks.js $g $o & P="$P $!"; done; done; wait $P
 else

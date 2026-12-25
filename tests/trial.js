@@ -1,5 +1,5 @@
 // Duo step D2b: the grown-ups' connection test. Two browser windows, a local copy of the pairing service
-// with a pretend store, and a real WebRTC link between the windows. Usage: node trial.js <flow|refuse>
+// with a pretend store, and a real WebRTC link between the windows. Usage: node trial.js <flow|refuse|edge|slow>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], ROOT=path.join(__dirname,'..'), T=process.env.OUT;
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -17,18 +17,21 @@ function memory(){const m=new Map(),live=k=>{const e=m.get(k);if(e&&e.exp<=Date.
  const svc=http.createServer((q,r)=>{seen.push({method:q.method,url:q.url});q.headers['x-real-ip']='10.1.'+((hop>>8)&255)+'.'+(hop++&255);handler(q,r,core)});await new Promise(r=>svc.listen(0,r));const SVC=`http://localhost:${svc.address().port}/api/duo`;
  const b=await chromium.launch({args:['--disable-features=WebRtcHideLocalIpsWithMdns']});const errs=[];
  // a device: its own browser context, counting every link object it makes and everything it sends
- const device=async(service=SVC,tamper=null)=>{const cx=await b.newContext({viewport:{width:412,height:915}});
+ const device=async(service=SVC,tamper=null,hook=null,clock=false)=>{const cx=await b.newContext({viewport:{width:412,height:915}});
   await cx.addInitScript(()=>{window.__rtc=0;window.__sent=[];const R=window.RTCPeerConnection;window.RTCPeerConnection=function(...a){window.__rtc++;return new R(...a)};window.RTCPeerConnection.prototype=R.prototype;window.RTCPeerConnection.generateCertificate=(...a)=>{window.__cert=(window.__cert||0)+1;return R.generateCertificate(...a)};const s=RTCDataChannel.prototype.send;RTCDataChannel.prototype.send=function(d){window.__sent.push(String(d));return s.call(this,d)}});
-  await cx.route('**/duo-config.js',r=>r.fulfill({contentType:'text/javascript',body:`window.DOODLE_DUO={service:${JSON.stringify(service)},stun:[]};`}));
-  const calls=[];if(service)await cx.route(service,async r=>{const body=JSON.parse(r.request().postData()||'{}');calls.push(body);if(!tamper)return r.continue();const res=await r.fetch();let j=await res.json();j=tamper(body,j)||j;r.fulfill({response:res,body:JSON.stringify(j)})});
-  const p=await cx.newPage();p.setDefaultTimeout(8000);p.on('pageerror',e=>errs.push(e.message));const reqs=[];p.on('request',q=>reqs.push(q.url()));await p.goto(APP+'/duo-trial.html');await p.waitForTimeout(200);
+  await cx.route('**/duo-config.js',r=>r.fulfill({contentType:'text/javascript',body:`window.DOODLE_DUO={service:'',stun:[]};`}));
+  const calls=[];if(service)await cx.route(service,async r=>{const body=JSON.parse(r.request().postData()||'{}');calls.push(body);const act=hook?await hook(body):null;if(act&&act.status)return r.fulfill({status:act.status,contentType:'application/json',headers:{'access-control-allow-origin':APP},body:'{}'}).catch(()=>{});if(!tamper&&!(act&&act.after))return r.continue().catch(()=>{});const res=await r.fetch();let j=await res.json();j=(tamper&&tamper(body,j))||j;if(act&&act.after)await act.after;r.fulfill({response:res,body:JSON.stringify(j)}).catch(()=>{})});
+  const p=await cx.newPage();p.setDefaultTimeout(8000);p.on('pageerror',e=>errs.push(e.message));const reqs=[];p.on('request',q=>reqs.push(q.url()));if(clock)await p.clock.install();await p.goto(APP+'/duo-trial.html');await p.waitForTimeout(200);if(service)await p.fill('#svc',service);
   return{p,cx,calls,reqs,text:id=>p.textContent('#'+id),n:()=>p.evaluate(()=>({rtc:window.__rtc,cert:window.__cert||0,sent:window.__sent}))}};
- const pair=async(o={})=>{const h=await device(SVC,o.tamperHost),j=await device(SVC,o.tamperJoin);await h.p.check('#agree');await h.p.click('#host');await h.p.waitForSelector('#codeShow:not([hidden])');const code=(await h.text('codeShow')).trim();
+ const pair=async(o={})=>{const h=await device(SVC,o.tamperHost,o.hookHost,o.clockHost),j=await device(SVC,o.tamperJoin,o.hookJoin);await h.p.check('#agree');await h.p.click('#host');await h.p.waitForSelector('#codeShow:not([hidden])');const code=(await h.text('codeShow')).trim();
   await j.p.check('#agree');await j.p.fill('#code',o.code||code);await j.p.click('#join');return{h,j,code}};
  const words=async d=>{await d.p.waitForSelector('#check:not([hidden])');return(await d.text('words')).trim()};
  const until=(d,re)=>d.p.waitForFunction(re=>new RegExp(re).test(document.getElementById('status').textContent),re,{timeout:15000}).then(()=>true,()=>false);
  if(G==='flow'){
-  { const d=await device('');ok('not set up: says so',await d.p.isVisible('#notset')&&!await d.p.isVisible('#choose'));const n=await d.n();ok('not set up: nothing is made or sent',n.rtc===0&&n.cert===0&&d.reqs.every(u=>u.startsWith(APP)),JSON.stringify([n,d.reqs]));await d.cx.close() }
+  { const d=await device('');await d.p.check('#agree');await d.p.waitForTimeout(400);const n=await d.n();ok('opened directly, with no service address typed: there is no Start and no Join',!await d.p.isVisible('#choose'));ok('and nothing is made or sent',n.rtc===0&&n.cert===0&&d.reqs.every(u=>u.startsWith(APP)),d.reqs.join());
+   await d.p.fill('#svc','http://example.com/api/duo');await d.p.waitForTimeout(200);ok('an address that is not https is not accepted',!await d.p.isVisible('#choose'));
+   await d.p.fill('#svc',SVC);await d.p.uncheck('#agree');ok('the address alone, without "I understand", is not enough',!await d.p.isVisible('#choose'));
+   await d.p.reload();await d.p.waitForTimeout(200);ok('the address is not kept: after a reload it has to be typed again',await d.p.inputValue('#svc')===''&&!await d.p.isVisible('#choose'));await d.cx.close() }
   { const d=await device();await d.p.waitForTimeout(600);const n=await d.n();ok('before a grown-up taps anything: no request, no key, no link object',n.rtc===0&&n.cert===0&&d.calls.length===0&&d.reqs.every(u=>u.startsWith(APP))&&!await d.p.isVisible('#choose'),JSON.stringify([n,d.reqs]));
    await d.p.check('#agree');await d.p.waitForTimeout(300);ok('agreeing alone sends nothing either',d.calls.length===0&&(await d.n()).cert===0&&await d.p.isVisible('#choose'));await d.cx.close() }
   const {h,j,code}=await pair();ok('the host gets a 6-digit code',/^\d{6}$/.test(code));
@@ -62,6 +65,41 @@ function memory(){const m=new Map(),live=k=>{const e=m.get(k);if(e&&e.exp<=Date.
   const sw=fs.readFileSync(path.join(ROOT,'drawing-studio/sw.js'),'utf8'),idx=fs.readFileSync(path.join(ROOT,'drawing-studio/index.html'),'utf8')+fs.readFileSync(path.join(ROOT,'drawing-studio/app.js'),'utf8');
   ok('the offline worker leaves Duo pages and requests alone',/pathname\.includes\('\/duo-'\)/.test(sw)&&!/duo-(trial|link|config)/.test(sw.split('FILES')[1].split(';')[0]));
   ok('the app she uses does not link to or load the test page',!/duo-trial|duo-link|duo-config/.test(idx));
-  ok('no service address is published yet',/service: ''/.test(fs.readFileSync(path.join(ROOT,'drawing-studio/duo-config.js'),'utf8')));
+  ok('no service address is published',/service: ''/.test(fs.readFileSync(path.join(ROOT,'drawing-studio/duo-config.js'),'utf8')));
+  ok('the test page does not read a service address from the app settings',!/cfg\.service/.test(fs.readFileSync(path.join(ROOT,'drawing-studio/duo-trial.js'),'utf8')));
+ }
+ const gate=()=>{let open;const g={held:true,wait:new Promise(r=>open=r),open:()=>{g.held=false;open()}};return g};
+ const live=()=>store.keys('duo:inv:').length+store.keys('duo:tok:').length; // the bare code stays reserved until it runs out, pointing at nothing
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ if(G==='edge'){
+  // Stop while the first request is still on its way
+  { const g=gate(),h=await device(SVC,null,b=>b.do==='invite'?{after:g.wait}:null);await h.p.check('#agree');await h.p.click('#host');await sleep(500);await h.p.click('#stop');ok('Stop before the code arrives: the page stops',await until(h,'^Stopped'));g.open();await sleep(1200);
+    ok('and the invitation that then arrives is cancelled at once',h.calls.some(c=>c.do==='cancel')&&live()===0,JSON.stringify([h.calls.map(c=>c.do),store.keys('duo:')]));ok('and is never shown or polled',!await h.p.isVisible('#codeShow')&&!h.calls.some(c=>c.do==='poll'));await h.cx.close() }
+  { const g=gate(),{h,j}=await pair({hookJoin:b=>b.do==='claim'?{after:g.wait}:null});await sleep(500);await j.p.click('#stop');g.open();await sleep(1500);ok('Stop while joining: the claim that then arrives is cancelled, and the pairing is wiped',j.calls.some(c=>c.do==='cancel')&&live()===0,JSON.stringify([j.calls.map(c=>c.do),store.keys('duo:')]));ok('and the host is told it is over',await until(h,'other side stopped'));await h.cx.close();await j.cx.close() }
+  // a service error is not taken as "already cleaned"
+  { let bad=false;const {h,j}=await pair({hookJoin:b=>bad&&b.do==='poll'?{status:503}:null});await words(j);bad=true;ok('a service error ends the pairing with a plain message',await until(j,'could not be reached'));bad=false;await sleep(1200);
+    ok('and this device still asks the service to delete the pairing',j.calls[j.calls.length-1].do==='cancel'&&live()===0,JSON.stringify([j.calls.slice(-2).map(c=>c.do),store.keys('duo:')]));await h.p.click('#stop').catch(()=>{});await h.cx.close();await j.cx.close() }
+  // approval takes its turn: never two ordinary requests at once
+  { let g=null;const flying=[];let now=0,most=0;const hook=async b=>{if(b.do==='cancel')return null;now++;most=Math.max(most,now);flying.push(b.do);if(g&&b.do==='poll'){const w=g.wait;return{after:w.then(()=>{now--})}}return{after:sleep(30).then(()=>{now--})}};
+    const {h,j}=await pair({hookHost:hook});await words(h);await words(j);g=gate();await sleep(1500);const before=h.calls.filter(c=>c.do==='approve').length;await h.p.click('#same');await sleep(900);
+    ok('with a poll still on its way, "They match" does not send the approval yet',before===0&&h.calls.filter(c=>c.do==='approve').length===0,h.calls.map(c=>c.do).slice(-4).join());ok('but the screen already says you approved',/You approved/.test(await h.text('status')));
+    const G0=g;g=null;G0.open();await sleep(1500);ok('once the poll is back, the approval goes out',h.calls.filter(c=>c.do==='approve').length===1);ok('and there was never more than one ordinary request on its way',most===1,String(most));await h.p.click('#stop');await h.cx.close();await j.cx.close() }
+  { let g=null;const {h,j}=await pair({hookHost:b=>g&&b.do==='poll'?{after:g.wait}:null});await words(h);await words(j);g=gate();await sleep(1500);await h.p.click('#same');await h.p.click('#stop');const G0=g;g=null;G0.open();await sleep(1500);
+    ok('an approval still waiting its turn is dropped by Stop',!h.calls.some(c=>c.do==='approve')&&live()===0,h.calls.map(c=>c.do).slice(-4).join());await h.cx.close();await j.cx.close() }
+  // the code runs out
+  { const h=await device(SVC,null,null,true);await h.p.check('#agree');await h.p.click('#host');await h.p.waitForSelector('#codeShow:not([hidden])');await sleep(600);const polls=h.calls.filter(c=>c.do==='poll').length;await h.p.clock.fastForward(601000);
+    ok('code ran out, nobody joined: the page says so',await until(h,'time ran out'),await h.text('status'));ok('after one last look',h.calls.filter(c=>c.do==='poll').length>polls&&!await h.p.isVisible('#codeShow'));await sleep(600);ok('and the invitation is cancelled',h.calls[h.calls.length-1].do==='cancel'&&live()===0,store.keys('duo:').join());await h.cx.close() }
+  { let g=null;const h=await device(SVC,null,b=>g&&b.do==='poll'?{after:g.wait}:null,true),j=await device();await h.p.check('#agree');await h.p.click('#host');await h.p.waitForSelector('#codeShow:not([hidden])');const code=(await h.text('codeShow')).trim();
+    g=gate();await sleep(300);await j.p.check('#agree');await j.p.fill('#code',code);await j.p.click('#join');await until(j,'^Joined');await h.p.clock.fastForward(601000);await sleep(300);ok('at the last second the code is no longer shown',!await h.p.isVisible('#codeShow'),await h.text('status'));
+    const G0=g;g=null;G0.open();ok('a partner who joined in the last second is not thrown out: the host checks once more and goes on to the words',await h.p.waitForSelector('#check:not([hidden])',{timeout:15000}).then(()=>true,()=>false),await h.text('status'));ok('and the joiner sees the same words',await words(h)===await words(j));await h.p.click('#stop');await h.cx.close();await j.cx.close() }
+  // a request that never comes back cannot keep a dead code on the screen
+  { let stall=false;const h=await device(SVC,null,b=>stall&&b.do==='poll'?{after:new Promise(()=>{})}:null,true);await h.p.check('#agree');await h.p.click('#host');await h.p.waitForSelector('#codeShow:not([hidden])');stall=true;await sleep(5000);
+    await h.p.clock.fastForward(601000);await sleep(300);await h.p.clock.fastForward(30000);await sleep(300);await h.p.clock.fastForward(30000);ok('a stalled request does not keep the code on the screen past its time',await h.p.waitForSelector('#again:not([hidden])',{timeout:8000}).then(()=>true,()=>false)&&!await h.p.isVisible('#codeShow'),await h.text('status'));
+    stall=false;await sleep(800);ok('and the invitation is cancelled',h.calls[h.calls.length-1].do==='cancel'&&live()===0,h.calls.map(c=>c.do).slice(-3).join()+' '+store.keys('duo:').join());await h.cx.close() }
+ }
+ if(G==='slow'){
+  // the joiner's last request comes back late, after the link is already open
+  const {h,j}=await pair({hookJoin:b=>b.do==='offer'?{after:sleep(4000)}:null});await words(h);await words(j);await h.p.click('#same');await j.p.click('#same');ok('both connect although the joiner\'s last answer from the service is late',await until(h,'^Connected')&&await until(j,'^Connected'));
+  await sleep(42000);ok('40 seconds later the healthy link is still open on both sides',/^Connected/.test(await j.text('status'))&&/^Connected/.test(await h.text('status')),await j.text('status'));ok('and the service holds nothing',live()===0,store.keys('duo:').join());await h.p.click('#stop');
  }
  ok('no page errors',!errs.length,errs.join('|'));await b.close();app.close();svc.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});
