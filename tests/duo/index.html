@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- Test bench for the Duo core: two sheets on one page joined by a pretend link that can be slow,
+     repeat messages, mix up their order, or lose them. Not part of the app. -->
+<meta charset="utf-8"><title>Duo test bench</title>
+<style>body{font:14px sans-serif;background:#eee}canvas{background:#fff;border:2px solid #333;width:480px;height:360px;margin:4px}</style>
+<p>Host &nbsp;|&nbsp; Guest</p>
+<canvas id="host" width="1200" height="900"></canvas><canvas id="guest" width="1200" height="900"></canvas>
+<script src="../../drawing-studio/duo.js"></script>
+<script>
+const D = DoodleDuo, sides = {}, log = { sent: [] };
+// the pretend link. delay [min,max] ms, dup and drop are chances from 0 to 1
+const net = { delay: [0, 0], dup: 0, drop: 0, down: false };
+let link = 0; // each fresh session gets its own link: messages still in flight on an old one are never delivered
+function carry(to, text) {
+  log.sent.push(text);
+  if (net.down || Math.random() < net.drop) return;
+  const mine = link;
+  const go = () => setTimeout(() => mine === link && sides[to].s.receive(text), net.delay[0] + Math.random() * (net.delay[1] - net.delay[0]));
+  go(); if (Math.random() < net.dup) go();
+}
+function paint(name) {
+  const side = sides[name], ctx = side.ctx;
+  ctx.clearRect(0, 0, D.W, D.H); side.s.paintPicture(ctx); side.s.paintPreviews(ctx);
+}
+function start() { // a fresh session on both sides
+  link++;
+  for (const [name, other] of [['host', 'guest'], ['guest', 'host']]) {
+    const ctx = document.getElementById(name).getContext('2d');
+    sides[name] = { ctx, s: D.createSession({ role: name, send: t => carry(other, t), onChange: () => paint(name) }) };
+    paint(name);
+  }
+  log.sent = [];
+}
+// draw a stroke through pts [[x,y],...] on one side, one point every `every` ms
+function draw(name, color, width, pts, every = 0, finish = true) {
+  const s = sides[name].s;
+  return new Promise(async done => {
+    if (!s.begin(color, width, pts[0][0], pts[0][1])) return done(false);
+    for (const [x, y] of pts.slice(1)) { if (every) await new Promise(r => setTimeout(r, every)); s.point(x, y); }
+    if (finish) s.end();
+    done(true);
+  });
+}
+const pixels = fn => { const c = document.createElement('canvas'); c.width = D.W; c.height = D.H; const x = c.getContext('2d'); fn(x); return x.getImageData(0, 0, D.W, D.H).data; };
+const hash = d => { let h = 0, n = 0; for (let i = 0; i < d.length; i++) { h = (h * 31 + d[i]) | 0; if (i % 4 === 3 && d[i]) n++; } return h + ':' + n; };
+function look(name) { // what one side holds
+  const s = sides[name].s;
+  return { order: s.numbered.join(','), picture: hash(pixels(x => s.paintPicture(x))), save: hash(pixels(x => s.paintForSave(x))), stats: s.stats };
+}
+const at = (name, x, y, what = 'paintPicture') => [...pixels(c => sides[name].s[what](c)).slice((y * D.W + x) * 4, (y * D.W + x) * 4 + 4)].join();
+setInterval(() => { for (const k in sides) sides[k].s.tick(); }, 100);
+start();
+</script>
