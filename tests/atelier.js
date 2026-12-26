@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep|door|layers|reopen>
+// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -179,6 +179,65 @@ if(G==='layers'){
  await p.click('#layerAdd');await line([[250,800],[950,800]]);answer=true;await p.click('#clear');ls=await L();ok('New starts over with one empty layer',ls.length===1&&ls[0].name==='Layer 1'&&(await at(600,800)).cover===0);
  await p.screenshot({path:T+'/atelier-layers.png'});
  for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const b=document.getElementById('layerAdd');b.scrollIntoView({block:'center'});const q=b.getBoundingClientRect(),s=document.getElementById('stage').getBoundingClientRect();return{seen:q.width>=30&&q.height>=30&&q.right<=innerWidth+1&&q.left>=0,side:document.documentElement.scrollWidth>innerWidth+1,stage:s.width>100}});ok(`${w}x${h}: the layer buttons can be reached and nothing spills sideways`,r.seen&&!r.side&&r.stage,JSON.stringify(r))}
+}
+if(G==='hand'){
+ // fingers, the pen and a resting hand, made as the tablet would report them
+ const ev=(type,id,kind,x,y,pressure=0.5)=>A(([type,id,kind,x,y,pressure])=>{const s=document.getElementById('stage'),r=document.getElementById('paint').getBoundingClientRect();s.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:kind,clientX:r.left+x*r.width/1200,clientY:r.top+y*r.height/900,pressure,bubbles:true,cancelable:true,isPrimary:id===1}))},[type,id,kind,x,y,pressure]);
+ const scr=(type,id,kind,cx,cy)=>A(([type,id,kind,cx,cy])=>document.getElementById('stage').dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:kind,clientX:cx,clientY:cy,pressure:.5,bubbles:true,cancelable:true})),[type,id,kind,cx,cy]);
+ const drag=async(id,kind,x0,y0,x1,y1,pr)=>{await ev('pointerdown',id,kind,x0,y0,pr);for(let i=1;i<=8;i++)await ev('pointermove',id,kind,x0+(x1-x0)*i/8,y0+(y1-y0)*i/8,pr);await ev('pointerup',id,kind,x1,y1,0)};
+ const V=()=>A(()=>ATELIER.view());
+ await brush('oil');await size(50);await color('#2a3fb0');
+ await drag(1,'touch',200,150,500,150);ok('one finger paints',(await at(350,150)).cover>.5);
+ // two fingers never paint
+ const q=await p.locator('#stage').boundingBox(),cx=q.x+q.width/2,cy=q.y+q.height/2;
+ await scr('pointerdown',1,'touch',cx-60,cy);await scr('pointermove',1,'touch',cx-50,cy+4);const begun=(await at(600-60*1200/q.width|0,450)).cover;await scr('pointerdown',2,'touch',cx+60,cy);
+ ok('a second finger takes back what the first had begun',(await at(600-55*1200/q.width|0,452)).cover===0,String(begun));
+ await scr('pointermove',1,'touch',cx-180,cy);await scr('pointermove',2,'touch',cx+180,cy);let v=await V();const grew=360/Math.hypot(110,4);ok('spreading two fingers enlarges the sheet by as much as they spread',Math.abs(v.zoom-grew)<.02,JSON.stringify(v));ok('Fit appears',await p.isVisible('#fit'));
+ await scr('pointermove',1,'touch',cx-80,cy+50);await scr('pointermove',2,'touch',cx+280,cy+50);const v2=await V();ok('moving both fingers moves the sheet with them',Math.abs(v2.zoom-grew)<.02&&Math.abs(v2.panX-v.panX-100)<3&&Math.abs(v2.panY-v.panY-50)<3,JSON.stringify([v,v2]));
+ await scr('pointerup',2,'touch',cx+280,cy+50);await scr('pointermove',1,'touch',cx,cy+120);await scr('pointermove',1,'touch',cx+90,cy+160);await scr('pointerup',1,'touch',cx+90,cy+160);
+ ok('nothing was painted by the two fingers, nor by the one left on the glass',await A(()=>{const d=ATELIER;for(let y=260;y<=640;y+=10)for(let x=100;x<=1100;x+=10)if(d.sample(x,y).cover>0)return false;return true}));
+ ok('the unsaved state did not change either',await A(()=>ATELIER.undoDepth())===1);
+ // painting while enlarged lands under the finger
+ const r2=await A(()=>{const r=document.getElementById('paint').getBoundingClientRect();return{l:r.left,t:r.top,w:r.width,h:r.height}});const sx=cx+40,sy=cy+30,ex=cx+140,ey=cy+30,want=[((sx+ex)/2-r2.l)*1200/r2.w|0,(sy-r2.t)*900/r2.h|0];
+ await p.mouse.move(sx,sy);await p.mouse.down();await p.mouse.move(ex,ey,{steps:8});await p.mouse.up();ok('a stroke made while enlarged lands exactly under the pointer',(await at(want[0],want[1])).cover>.5&&r2.w>q.width*3,JSON.stringify([want,await at(want[0],want[1])]));
+ // the sheet cannot be lost
+ await scr('pointerdown',1,'touch',cx-100,cy);await scr('pointerdown',2,'touch',cx+100,cy);await scr('pointermove',1,'touch',cx+3000,cy+3000);await scr('pointermove',2,'touch',cx+3200,cy+3000);await scr('pointerup',1,'touch',0,0);await scr('pointerup',2,'touch',0,0);
+ const lost=await A(()=>{const r=document.getElementById('paint').getBoundingClientRect(),e=document.querySelector('.easel').getBoundingClientRect();return r.right>e.left+e.width*.4&&r.left<e.right-e.width*.4&&r.bottom>e.top+e.height*.4&&r.top<e.bottom-e.height*.4});ok('however far it is dragged, the sheet stays on the easel',lost);
+ await scr('pointerdown',1,'touch',cx-200,cy);await scr('pointerdown',2,'touch',cx+200,cy);await scr('pointermove',1,'touch',cx-5,cy);await scr('pointermove',2,'touch',cx+5,cy);await scr('pointerup',1,'touch',0,0);await scr('pointerup',2,'touch',0,0);v=await V();ok('pinching all the way in stops at the whole sheet, centered',v.zoom===1&&v.panX===0&&v.panY===0&&!await p.isVisible('#fit'),JSON.stringify(v));
+ await p.mouse.move(cx,cy);await p.mouse.wheel(0,-600);v=await V();ok('a mouse wheel enlarges too',v.zoom>1.5);await p.click('#fit');v=await V();ok('Fit shows the whole sheet again',v.zoom===1&&v.panX===0);
+ // the pen and the resting hand
+ const before=await A(()=>ATELIER.undoDepth());await drag(5,'pen',200,700,500,700,0.9);const heavy=await at(350,700);await drag(5,'pen',200,800,500,800,0.15);const light=await at(350,800);ok('pressing harder with the pen leaves more paint',heavy.cover>.5&&heavy.thick>light.thick*1.3,JSON.stringify([heavy.thick,light.thick]));
+ await drag(6,'touch',700,700,1000,700);ok('a touch right after the pen is the resting hand, and leaves nothing',(await at(850,700)).cover===0);
+ await ev('pointerdown',6,'touch',700,780);await ev('pointermove',6,'touch',760,780);await p.waitForTimeout(900);
+ await ev('pointerdown',7,'touch',700,820);await ev('pointermove',7,'touch',800,820);const handMark=(await at(750,820)).cover;await ev('pointermove',5,'pen',300,600,0);ok('a mark the hand began is taken back when the pen arrives',handMark>0&&(await at(750,820)).cover===0,String(handMark));await ev('pointerup',7,'touch',800,820);await ev('pointerup',6,'touch',760,780);
+ await p.waitForTimeout(900);await drag(8,'touch',700,860,1000,860);ok('once the pen has been away for a moment, a finger paints again',(await at(850,860)).cover>.5);
+ // --- the harder cases ---
+ const out=(type,id,kind)=>A(([type,id,kind])=>document.body.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:kind,clientX:3,clientY:3,bubbles:true,cancelable:true})),[type,id,kind]);
+ await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');await p.waitForTimeout(900);
+ // a finger that slides off the sheet during a pinch and lifts there
+ await scr('pointerdown',1,'touch',cx-60,cy);await scr('pointerdown',2,'touch',cx+60,cy);await scr('pointermove',1,'touch',cx-90,cy);await out('pointermove',1,'touch');await out('pointerup',1,'touch');await scr('pointerup',2,'touch',cx+60,cy);await p.click('#fit').catch(()=>{});
+ await drag(1,'touch',200,150,500,150);ok('after a pinch that ended off the sheet, one finger paints again',(await at(350,150)).cover>.5);
+ // a third finger
+ await scr('pointerdown',1,'touch',cx-25,cy+200);await scr('pointerdown',2,'touch',cx+25,cy+200);await scr('pointerdown',3,'touch',cx-250,cy+200);await scr('pointerup',1,'touch',cx-25,cy+200);await scr('pointermove',2,'touch',cx+26,cy+200);v=await V();
+ ok('a third finger, and one lifting, do not make the sheet jump',v.zoom<1.05,JSON.stringify(v));await scr('pointermove',3,'touch',cx-500,cy+200);v=await V();ok('and the two that remain then zoom from where they are',v.zoom>1.5&&v.zoom<2.2,JSON.stringify(v));await scr('pointerup',2,'touch',0,0);await scr('pointerup',3,'touch',0,0);await p.click('#fit');
+ // the pen held still
+ await ev('pointerdown',5,'pen',200,300,0.8);await ev('pointermove',5,'pen',300,300,0.8);await p.waitForTimeout(1100);await ev('pointerdown',6,'touch',800,600);await ev('pointerdown',7,'touch',900,650);await ev('pointermove',7,'touch',950,700);
+ ok('a pen held still keeps its stroke when the hand comes down',(await at(250,300)).cover>.5&&(await V()).zoom===1);await ev('pointermove',5,'pen',500,300,0.8);await ev('pointerup',5,'pen',500,300,0);ok('and the pen goes on painting',(await at(450,300)).cover>.5);await ev('pointerup',6,'touch',800,600);await ev('pointerup',7,'touch',950,700);
+ // the hand first, then the pen straight down
+ await p.waitForTimeout(900);await ev('pointerdown',6,'touch',700,400);await ev('pointermove',6,'touch',760,400);await ev('pointerdown',5,'pen',200,450,0.8);await ev('pointermove',5,'pen',350,450,0.8);await ev('pointermove',5,'pen',500,450,0.8);await ev('pointerup',5,'pen',500,450,0);await ev('pointerup',6,'touch',760,400);
+ ok('when the pen comes straight down on a mark the hand began, the hand\'s mark goes and the whole pen stroke is painted',(await at(730,400)).cover===0&&(await at(230,450)).cover>.5&&(await at(450,450)).cover>.5,JSON.stringify([await at(730,400),await at(230,450)]));
+ // picking and pinching
+ await p.waitForTimeout(900);await color('#2a3fb0');await p.click('#pick');const cBefore=await A(()=>ATELIER.linHex(ATELIER.st.color));await scr('pointerdown',1,'touch',cx-60,cy+250);await scr('pointerdown',2,'touch',cx+60,cy+250);await scr('pointermove',2,'touch',cx+120,cy+250);await scr('pointerup',1,'touch',0,0);await scr('pointerup',2,'touch',0,0);
+ ok('a pinch while Pick is on picks nothing and leaves Pick on',await A(()=>ATELIER.linHex(ATELIER.st.color))===cBefore&&await A(()=>ATELIER.st.picking));await p.click('#fit').catch(()=>{});
+ await ev('pointerdown',1,'touch',250,300);ok('a finger picks when it lifts, not when it lands',await A(()=>ATELIER.st.picking));await ev('pointerup',1,'touch',250,300);ok('and then takes the color under it',!await A(()=>ATELIER.st.picking)&&await A(()=>ATELIER.linHex(ATELIER.st.color))===(await at(250,300)).color);
+ // Save while a stroke is still being made
+ const count=()=>A(()=>new Promise(res=>{const q=indexedDB.open('doodle-studio',1);q.onupgradeneeded=()=>q.result.createObjectStore('art',{keyPath:'id'});q.onsuccess=()=>{const g=q.result.transaction('art').objectStore('art').count();g.onsuccess=()=>{q.result.close();res(g.result)}}}));
+ const c0=await count();await ev('pointerdown',1,'touch',600,820);await ev('pointermove',1,'touch',640,820);await A(()=>document.getElementById('save').click());await p.waitForTimeout(400);ok('Save does nothing while a stroke is being made, and says why',await count()===c0&&/Finish the stroke/.test(await p.textContent('#note')));
+ await ev('pointerdown',2,'touch',800,820);await ev('pointerup',1,'touch',640,820);await ev('pointerup',2,'touch',800,820);ok('so a mark that is then taken back can never be in a saved picture',(await at(620,820)).cover===0&&await count()===c0);await p.click('#fit').catch(()=>{});
+ // undo goes further back
+ await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');await size(12);for(let i=0;i<34;i++)await drag(1,'mouse',100+i*30,100,100+i*30,140);ok('Undo keeps the last thirty strokes',await A(()=>ATELIER.undoDepth())===30);
+ for(let i=0;i<30;i++)await p.click('#undo');ok('and takes them back one by one, leaving the older ones',(await at(100+33*30,120)).cover===0&&(await at(100+4*30,120)).cover===0&&(await at(100+3*30,120)).cover>0&&await p.isDisabled('#undo'));
+ ok('the numbers are sound after all that',await A(()=>ATELIER.sound()));
 }
 if(G==='reopen'){
  const asks=[];let answer=true;p.on('dialog',d=>{asks.push(d.message());answer?d.accept():d.dismiss()});
