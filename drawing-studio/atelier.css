@@ -52,6 +52,9 @@ button,select,input{font:inherit;color:inherit}
 .pigments{display:grid;grid-template-columns:repeat(5,1fr);gap:0.45rem}
 .pigment{aspect-ratio:1;border-radius:50%;border:1px solid rgba(0,0,0,.6);box-shadow:inset 0 -0.2rem 0.4rem rgba(0,0,0,.28),inset 0 0.15rem 0.3rem rgba(255,255,255,.22);cursor:pointer;padding:0}
 .pigment.sel{outline:2px solid var(--brass);outline-offset:2px}
+#sunBox{margin-left:auto;width:1.8rem;height:1.8rem;border:1px solid var(--edge);border-radius:50%;position:relative;flex:none}
+#sun{position:absolute;inset:0;display:block}
+#sun::after{content:'';position:absolute;left:50%;top:-0.2rem;width:0.55rem;height:0.55rem;margin-left:-0.275rem;border-radius:50%;background:var(--brass)}
 .crow{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;min-height:max(2rem,34px)}
 .crow small{color:var(--dim);font-size:0.72rem;letter-spacing:.05em;text-transform:uppercase}
 .crow>button,.anyc{min-height:max(2.2rem,34px);padding:0 0.7rem;border:1px solid var(--edge);border-radius:0.45rem;background:transparent;cursor:pointer;font-size:0.85rem;display:inline-flex;align-items:center;gap:0.4rem;text-transform:none;letter-spacing:0;color:var(--ink);grid-template-columns:none}
@@ -70,7 +73,7 @@ button,select,input{font:inherit;color:inherit}
 label{display:grid;grid-template-columns:4.6rem minmax(0,1fr);align-items:center;gap:0.6rem;color:var(--dim);font-size:0.82rem;letter-spacing:.05em;text-transform:uppercase}
 label.check{display:flex;text-transform:none;letter-spacing:0;color:var(--ink);font-size:0.9rem}
 label.check input{width:1.2rem;height:1.2rem;accent-color:var(--brass)}
-input[type=range]{accent-color:var(--brass);width:100%;height:1.8rem}
+input[type=range]{accent-color:var(--brass);width:100%;height:max(1.8rem,28px)}
 select{background:var(--wall);border:1px solid var(--edge);border-radius:0.45rem;padding:0.4rem 0.5rem;color:var(--ink);text-transform:none;letter-spacing:0}
 .note{position:fixed;left:50%;bottom:1.6rem;transform:translateX(-50%);background:var(--wood);border:1px solid var(--brass);color:var(--ink);padding:0.6rem 1.1rem;border-radius:0.6rem;pointer-events:none;box-shadow:0 0.6rem 1.6rem rgba(0,0,0,.5)}
 /* upright: the painting on top, brushes in a strip, the rest below */

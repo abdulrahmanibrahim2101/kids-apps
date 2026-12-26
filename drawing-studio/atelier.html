@@ -64,9 +64,16 @@
       <div id="layerList"></div>
       <label>Solid<input type="range" id="opacity" min="10" max="100" value="100"></label>
     </div>
+    <div class="group" id="lookBox">
+      <div class="ghead"><b>Light and surface</b><span id="sunBox" aria-hidden="true"><i id="sun"></i></span></div>
+      <label>Light from<input type="range" id="light" min="0" max="345" step="15" value="315" aria-label="Where the light comes from"></label>
+      <label>Depth<input type="range" id="depth" min="0" max="200" step="5" value="100" aria-label="How strongly thick paint shows"></label>
+      <label>Finish<select id="finish"><option value="0">Matte</option><option value="1">Satin</option><option value="2">Glossy</option></select></label>
+      <label>Surface<select id="surface"></select></label>
+    </div>
     <div class="group">
       <label>Drying<select id="drying"><option value="slow">Slowly</option><option value="fast">Quickly</option><option value="wet">Stays wet</option></select></label>
-      <label>Canvas<select id="page"></select></label>
+      <label>Picture<select id="page"></select></label>
       <label class="check" id="insideRow" hidden><input type="checkbox" id="inside" checked> Stay inside the lines</label>
     </div>
   </aside>
