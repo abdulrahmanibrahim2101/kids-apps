@@ -99,6 +99,13 @@
       grain[y * W + x] = Math.max(0, Math.min(1, 0.55 * weave + 0.45 * n));
     }
   }
+  const blobs = new Float32Array(N); // smooth blotches, for the sponge
+  { let seed = 99; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const gw = (W / 7 | 0) + 2, gh = (H / 7 | 0) + 2, g = new Float32Array(gw * gh); for (let i = 0; i < g.length; i++) g[i] = rnd();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const fx = x / 7, fy = y / 7, x0 = fx | 0, y0 = fy | 0; let tx = fx - x0, ty = fy - y0; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+      blobs[y * W + x] = (g[y0 * gw + x0] * (1 - tx) + g[y0 * gw + x0 + 1] * tx) * (1 - ty) + (g[(y0 + 1) * gw + x0] * (1 - tx) + g[(y0 + 1) * gw + x0 + 1] * tx) * ty;
+    } }
   const view = $('#paint'), vctx = view.getContext('2d', { alpha: false });
   const lines = $('#lines'), lctx = lines.getContext('2d');
   for (const c of [view, lines]) { c.width = W; c.height = H; }
@@ -146,14 +153,26 @@
   // kind: 'paint' lays a wet coat that mixes; 'dry' marks the dry coat directly; 'glaze' stains it with see-through color.
   // flow: how much paint a touch leaves. wet: how wet that paint is. pickup: how much wet paint the brush lifts
   // and carries. thick: how much it builds up. hard: how sharp the edge is. texture: how much the canvas shows through.
+  // gaps: the share of a fan brush's width where no tuft touches.
+  // More: flat: a blade or flat brush, this wide for its length. thin: a finer tip. speckle: the share of spots a spray reaches
+  // at each touch. blob: how much of a sponge misses the sheet. group: where it is listed.
   const BRUSHES = {
-    oil:    { name: 'Oil brush', kind: 'paint', flow: .8, wet: 1, pickup: .30, thick: .9, hard: .55, bristles: .6, texture: .1, runsOut: .00035 },
-    knife:  { name: 'Palette knife', kind: 'paint', flow: 1, wet: 1, pickup: .55, thick: 1.5, hard: .9, bristles: .10, texture: 0, runsOut: .0012, flat: true },
-    water:  { name: 'Watercolor', kind: 'glaze', flow: .16, wet: .9, pickup: .10, thick: 0, hard: .15, bristles: 0, texture: .05, runsOut: 0 },
-    pastel: { name: 'Soft pastel', kind: 'dry', flow: .6, wet: 0, pickup: 0, thick: .1, hard: .45, bristles: 0, texture: .9, runsOut: 0 },
-    ink:    { name: 'Ink pen', kind: 'dry', flow: 1, wet: 0, pickup: 0, thick: .04, hard: .85, bristles: 0, texture: 0, runsOut: 0, thin: .22 },
-    blend:  { name: 'Blender', kind: 'blend', flow: .5, wet: 0, pickup: .6, thick: 0, hard: .25, bristles: .5, texture: 0, runsOut: 0 },
-    scrape: { name: 'Scraper', kind: 'erase', flow: .8, wet: 0, pickup: 0, thick: 0, hard: .6, bristles: .3, texture: .2, runsOut: 0 },
+    oil:      { name: 'Oil brush', group: 'Paint', kind: 'paint', flow: .8, wet: 1, pickup: .30, thick: .9, hard: .55, bristles: .6, texture: .1, runsOut: .00035 },
+    flat:     { name: 'Flat brush', group: 'Paint', kind: 'paint', flow: .8, wet: 1, pickup: .30, thick: .7, hard: .8, bristles: .7, texture: .1, runsOut: .0005, flat: .32 },
+    fan:      { name: 'Fan brush', group: 'Paint', kind: 'paint', flow: .75, wet: 1, pickup: .20, thick: .4, hard: .7, bristles: .5, texture: .15, runsOut: .0012, flat: .16, gaps: .55 },
+    detail:   { name: 'Detail brush', group: 'Paint', kind: 'paint', flow: .9, wet: 1, pickup: .15, thick: .5, hard: .7, bristles: .2, texture: 0, runsOut: .0002, thin: .3 },
+    knife:    { name: 'Palette knife', group: 'Paint', kind: 'paint', flow: 1, wet: 1, pickup: .55, thick: 1.5, hard: .9, bristles: .10, texture: 0, runsOut: .0012, flat: .45, blade: true },
+    sponge:   { name: 'Sponge', group: 'Paint', kind: 'paint', flow: .7, wet: .8, pickup: .10, thick: .35, hard: .5, bristles: 0, texture: .2, runsOut: .0015, blob: .5 },
+    water:    { name: 'Watercolor', group: 'Thin color', kind: 'glaze', flow: .16, wet: .9, pickup: .10, thick: 0, hard: .15, bristles: 0, texture: .05, runsOut: 0 },
+    glaze:    { name: 'Glaze', group: 'Thin color', kind: 'glaze', flow: .10, wet: 0, pickup: 0, thick: 0, hard: .5, bristles: .15, texture: 0, runsOut: 0 },
+    marker:   { name: 'Marker', group: 'Thin color', kind: 'glaze', flow: .45, wet: 0, pickup: 0, thick: 0, hard: .9, bristles: 0, texture: 0, runsOut: 0, flat: .5, thin: .6 },
+    spray:    { name: 'Spray', group: 'Thin color', kind: 'dry', flow: .35, wet: 0, pickup: 0, thick: 0, hard: 0, bristles: 0, texture: 0, runsOut: 0, speckle: .14 },
+    pastel:   { name: 'Soft pastel', group: 'Dry', kind: 'dry', flow: .6, wet: 0, pickup: 0, thick: .1, hard: .45, bristles: 0, texture: .9, runsOut: 0 },
+    charcoal: { name: 'Charcoal', group: 'Dry', kind: 'dry', flow: .5, wet: 0, pickup: 0, thick: .05, hard: .3, bristles: 0, texture: .8, runsOut: 0, flat: .4, thin: .5 },
+    pencil:   { name: 'Pencil', group: 'Dry', kind: 'dry', flow: .55, wet: 0, pickup: 0, thick: 0, hard: .5, bristles: 0, texture: .65, runsOut: 0, thin: .12 },
+    ink:      { name: 'Ink pen', group: 'Dry', kind: 'dry', flow: 1, wet: 0, pickup: 0, thick: .04, hard: .85, bristles: 0, texture: 0, runsOut: 0, thin: .22 },
+    blend:    { name: 'Blender', group: 'Tools', kind: 'blend', flow: .5, wet: 0, pickup: .6, thick: 0, hard: .25, bristles: .5, texture: 0, runsOut: 0 },
+    scrape:   { name: 'Scraper', group: 'Tools', kind: 'erase', flow: .8, wet: 0, pickup: 0, thick: 0, hard: .6, bristles: .3, texture: .2, runsOut: 0 },
   };
   const st = { brush: 'oil', color: hexLin('#2a3fb0'), size: 34, paint: .8, water: .8, inside: true, drying: 'slow', picking: false, page: '', showLines: true };
   const streak = new Float32Array(32);
@@ -189,7 +208,9 @@
   const pile = (h, add) => h >= 3 ? h : Math.min(3, h + add);
 
   /* one touch of the brush at (cx, cy) */
+  let dabs = 0;
   function dab(cx, cy, pressure, angle) {
+    dabs++;
     const B = BRUSHES[st.brush], r = Math.max(1.5, st.size * (B.thin || 1) * (0.55 + 0.6 * pressure) / 2);
     const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(W - 1, Math.ceil(cx + r)), y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(H - 1, Math.ceil(cy + r));
     if (x1 < x0 || y1 < y0) return;
@@ -202,11 +223,18 @@
       if (masked && !region[i]) continue;
       const dx = x - cx, dy = y - cy;
       let d = Math.sqrt(dx * dx + dy * dy) / r;
-      if (B.flat) d = Math.max(Math.abs(dx * cs + dy * sn) / (r * 0.45), Math.abs(-dx * sn + dy * cs) / r); // a blade, not a disc
+      if (B.flat) d = Math.max(Math.abs(dx * cs + dy * sn) / (r * B.flat), Math.abs(-dx * sn + dy * cs) / r); // a blade or a flat brush, not a disc
       if (d >= 1) continue;
       let m = d <= B.hard ? 1 : (1 - d) / (1 - B.hard); m = m * m * (3 - 2 * m);
       const across = (-dx * sn + dy * cs) / r, s = streak[((across + 1) * 15.5) | 0];
+      if (B.gaps && s < B.gaps) continue; // a fan brush touches the sheet only where its tufts are
       if (B.bristles) m *= 1 - B.bristles * (1 - s);
+      if (B.blob) { // a sponge reaches the sheet in soft-edged blobs, in different places on every stroke
+        const n = blobs[(i + strokes * 7919 * 131) % N]; if (n < B.blob - .06) continue; if (n < B.blob + .06) m *= (n - B.blob + .06) / .12;
+      } else if (B.speckle) { // a spray reaches it in fine dots, different at every touch
+        let h = ((x * 73856093) ^ (y * 19349663) ^ (dabs * 2654435761)) >>> 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; if ((h >>> 8) / 16777216 > B.speckle) continue;
+      }
       if (B.texture) { const t = (grain[i] + pressure * 0.3 - 0.42) / 0.3; m *= 1 - B.texture * (t <= 0 ? 1 : t >= 1 ? 0 : 1 - t); } // dry media skip the hollows of the canvas
       if (m <= .003) continue;
       area += m;
@@ -247,7 +275,7 @@
       else { mixWithBrush(wcol[j], wcol[j + 1], wcol[j + 2], w > .05 ? a : 1 - (1 - a) * (1 - a)); wcol[j] = out3[0]; wcol[j + 1] = out3[1]; wcol[j + 2] = out3[2]; }
       wamt[i] = wa + (1 - wa) * a;
       wet[i] = Math.min(1, w + (1 - w) * (0.4 + 0.6 * wetness) * (a > .5 ? 1 : a * 2));
-      if (B.thick) { const add = a * B.thick * (0.35 + 0.65 * s) * 0.5; hgt[i] = B.flat ? hgt[i] * (1 - a * .6) + add * 1.2 : pile(hgt[i], add * 0.6); }
+      if (B.thick) { const add = a * B.thick * (0.35 + 0.65 * s) * 0.5; hgt[i] = B.blade ? hgt[i] * (1 - a * .6) + add * 1.2 : pile(hgt[i], add * 0.6); }
     }
     // wet paint under the brush climbs into the bristles and travels on
     if (pw > 0 && B.pickup) {
@@ -263,7 +291,7 @@
   function stroke(x, y, pressure) {
     const B = BRUSHES[st.brush];
     if (!last) { last = { x, y }; dab(x, y, pressure, lastAngle); return; }
-    const dx = x - last.x, dy = y - last.y, dist = Math.hypot(dx, dy), step = Math.max(1, st.size * (B.thin || 1) * 0.11);
+    const dx = x - last.x, dy = y - last.y, dist = Math.hypot(dx, dy), step = Math.max(1, st.size * (B.thin || 1) * 0.11 * (B.flat ? Math.min(1, B.flat * 2.2) : 1)); // a thin blade needs its touches closer together
     if (dist < step) return;
     lastAngle = Math.atan2(dy, dx);
     for (let t = step; t <= dist; t += step) {
@@ -510,7 +538,12 @@
   showTray(); showKept();
 
   /* ---------- controls ---------- */
-  $('#brushes').innerHTML = Object.entries(BRUSHES).map(([id, b]) => `<button class="brush" data-id="${id}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#b-${id}"/></svg><span>${b.name}</span></button>`).join('');
+  { let group = '', html = '';
+    for (const [id, b] of Object.entries(BRUSHES)) {
+      if (b.group !== group) { group = b.group; html += `<h3 class="bgroup">${group}</h3>`; }
+      html += `<button class="brush" data-id="${id}" title="${b.name}" aria-label="${b.name}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#b-${id}"/></svg><span>${b.name}</span></button>`;
+    }
+    $('#brushes').innerHTML = html; }
   function setBrush(id) { st.brush = id; document.querySelectorAll('.brush').forEach(b => b.classList.toggle('sel', b.dataset.id === id)); const B = BRUSHES[id]; $('#waterRow').hidden = !B.wet; $('#paintRow').hidden = B.kind === 'blend'; }
   document.querySelectorAll('.brush').forEach(b => b.addEventListener('click', () => setBrush(b.dataset.id)));
   for (const [id, k] of [['size', 'size'], ['amount', 'paint'], ['water', 'water']]) $('#' + id).addEventListener('input', e => { st[k] = k === 'size' ? +e.target.value : e.target.value / 100; });
