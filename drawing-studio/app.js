@@ -76,8 +76,10 @@ const gallery = (() => {
     // fail, they are swept away the next time the pictures are listed.
     // true or false when it could be found out, null when it could not: only a clear "no" lets layers be swept
     async has(id) { try { return (await run('readonly', s => s.count(id))) > 0; } catch { return null; } },
-    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch { return false; } await paintings.forget(id); return true; },
-    async clear() { try { await run('readwrite', s => s.clear()); } catch { return false; } await paintings.forget(); return true; },
+    // The layers are never removed blindly, not even after "Delete all": only those whose picture is, at that moment,
+    // really gone. A painting saved in another window in between has its picture, and so keeps its layers.
+    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch { return false; } await paintings.sweep(this.has); return true; },
+    async clear() { try { await run('readwrite', s => s.clear()); } catch { return false; } await paintings.sweep(this.has); return true; },
   };
 })();
 
