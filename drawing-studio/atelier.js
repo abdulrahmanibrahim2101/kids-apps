@@ -172,6 +172,9 @@
     bind(layers[cur]); rev++; $('#undo').disabled = !undo.length;
   }
 
+  // a brush piles paint up to a height of 3. Paint already higher than that (merged layers can be) is left as high as it is
+  const pile = (h, add) => h >= 3 ? h : Math.min(3, h + add);
+
   /* one touch of the brush at (cx, cy) */
   function dab(cx, cy, pressure, angle) {
     const B = BRUSHES[st.brush], r = Math.max(1.5, st.size * (B.thin || 1) * (0.55 + 0.6 * pressure) / 2);
@@ -218,12 +221,12 @@
       if (B.kind === 'dry') { // chalk and ink cover what is there. On dry paint they stay put; on wet paint they sit in the wet coat, on top
         if (wa > .02) {
           wcol[j] += (br - wcol[j]) * a; wcol[j + 1] += (bg - wcol[j + 1]) * a; wcol[j + 2] += (bb - wcol[j + 2]) * a;
-          wamt[i] = wa + (1 - wa) * a; hgt[i] = Math.min(3, hgt[i] + a * B.thick * 0.2);
+          wamt[i] = wa + (1 - wa) * a; hgt[i] = pile(hgt[i], a * B.thick * 0.2);
           continue;
         }
         const d = dcov[i];
         if (d < .02) { dcol[j] = br; dcol[j + 1] = bg; dcol[j + 2] = bb; } else { dcol[j] += (br - dcol[j]) * a; dcol[j + 1] += (bg - dcol[j + 1]) * a; dcol[j + 2] += (bb - dcol[j + 2]) * a; }
-        dcov[i] = d + (1 - d) * a; hgt[i] = Math.min(3, hgt[i] + a * B.thick * 0.2);
+        dcov[i] = d + (1 - d) * a; hgt[i] = pile(hgt[i], a * B.thick * 0.2);
         continue;
       }
       // body color: a wet coat. It mixes with wet paint already there, and simply lies over dry paint.
@@ -231,7 +234,7 @@
       else { mixWithBrush(wcol[j], wcol[j + 1], wcol[j + 2], w > .05 ? a : 1 - (1 - a) * (1 - a)); wcol[j] = out3[0]; wcol[j + 1] = out3[1]; wcol[j + 2] = out3[2]; }
       wamt[i] = wa + (1 - wa) * a;
       wet[i] = Math.min(1, w + (1 - w) * (0.4 + 0.6 * wetness) * (a > .5 ? 1 : a * 2));
-      if (B.thick) { const add = a * B.thick * (0.35 + 0.65 * s) * 0.5; hgt[i] = B.flat ? hgt[i] * (1 - a * .6) + add * 1.2 : Math.min(3, hgt[i] + add * 0.6); }
+      if (B.thick) { const add = a * B.thick * (0.35 + 0.65 * s) * 0.5; hgt[i] = B.flat ? hgt[i] * (1 - a * .6) + add * 1.2 : pile(hgt[i], add * 0.6); }
     }
     // wet paint under the brush climbs into the bristles and travels on
     if (pw > 0 && B.pickup) {
@@ -288,11 +291,11 @@
   }
 
   /* ---------- pointer ---------- */
-  let active = null;
+  let active = null, opening = false;
   const pos = e => { const r = view.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height, p: e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.6 }; };
   const stage = $('#stage');
   stage.addEventListener('pointerdown', e => {
-    if (active !== null || e.button > 0) return;
+    if (active !== null || opening || e.button > 0) return;
     e.preventDefault();
     const p = pos(e);
     if (st.picking) { pick(p.x | 0, p.y | 0); return; }
@@ -473,26 +476,26 @@
   /* The painting itself, with its layers, is kept beside the flat picture so it can be opened again and worked on.
      It lives in a store of its own ('doodle-paintings'), under the same number as the picture in My Pictures.
      Each layer is packed small: eleven bytes a spot, then squeezed, so an ordinary painting takes well under a megabyte. */
-  const HMAX = 8, BYTES = 11;
+  const BYTES = 9; // per spot: two colors, two covers and the wetness in a byte each; the thickness is kept exactly, beside them
   function pack(l) {
     const u = new Uint8Array(N * BYTES), q = v => SRGB[v <= 0 ? 0 : v >= 1 ? 2048 : (v * 2048) | 0], b = v => v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
     for (let i = 0, j = 0, o = 0; i < N; i++, j += 3, o += BYTES) {
       u[o] = q(l.dcol[j]); u[o + 1] = q(l.dcol[j + 1]); u[o + 2] = q(l.dcol[j + 2]); u[o + 3] = b(l.dcov[i]);
       u[o + 4] = q(l.wcol[j]); u[o + 5] = q(l.wcol[j + 1]); u[o + 6] = q(l.wcol[j + 2]); u[o + 7] = b(l.wamt[i]); u[o + 8] = b(l.wet[i]);
-      const h = Math.max(0, Math.min(65535, Math.round(l.hgt[i] / HMAX * 65535))); u[o + 9] = h >> 8; u[o + 10] = h & 255;
     }
-    return u;
+    return [u, new Uint8Array(l.hgt.slice().buffer)];
   }
   const LIN = new Float32Array(256); for (let i = 0; i < 256; i++) LIN[i] = toLin(i);
   function unpack(u, l) {
-    if (u.length !== N * BYTES) throw new Error('not a layer');
+    if (u.length !== N * BYTES + N * 4) throw new Error('not a layer');
     for (let i = 0, j = 0, o = 0; i < N; i++, j += 3, o += BYTES) {
       l.dcol[j] = LIN[u[o]]; l.dcol[j + 1] = LIN[u[o + 1]]; l.dcol[j + 2] = LIN[u[o + 2]]; l.dcov[i] = u[o + 3] / 255;
       l.wcol[j] = LIN[u[o + 4]]; l.wcol[j + 1] = LIN[u[o + 5]]; l.wcol[j + 2] = LIN[u[o + 6]]; l.wamt[i] = u[o + 7] / 255; l.wet[i] = u[o + 8] / 255;
-      l.hgt[i] = (u[o + 9] << 8 | u[o + 10]) / 65535 * HMAX;
     }
+    const h = new Float32Array(u.buffer.slice(u.byteOffset + N * BYTES, u.byteOffset + N * BYTES + N * 4));
+    for (let i = 0; i < N; i++) l.hgt[i] = h[i] >= 0 ? h[i] : 0;
   }
-  const squeeze = async u => typeof CompressionStream === 'function' ? { gz: true, data: await new Response(new Blob([u]).stream().pipeThrough(new CompressionStream('gzip'))).blob() } : { gz: false, data: new Blob([u]) };
+  const squeeze = async parts => typeof CompressionStream === 'function' ? { gz: true, data: await new Response(new Blob(parts).stream().pipeThrough(new CompressionStream('gzip'))).blob() } : { gz: false, data: new Blob(parts) };
   const unsqueeze = async r => new Uint8Array(await (r.gz ? new Response(r.data.stream().pipeThrough(new DecompressionStream('gzip'))) : new Response(r.data)).arrayBuffer());
   const paintingsDb = () => new Promise((res, rej) => { const r = indexedDB.open('doodle-paintings', 1); r.onupgradeneeded = () => r.result.createObjectStore('layers', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   async function keepLayers(id, snap) {
@@ -540,7 +543,11 @@
   setBrush('oil'); setColor(hexLin('#2a3fb0'), 'Ultramarine'); setPage(''); touch(0, 0, W - 1, H - 1);
   // "Keep painting" in My Pictures leaves the picture's number here. It is read once and forgotten.
   { let id = null; try { id = sessionStorage.getItem('doodle.paint.open'); sessionStorage.removeItem('doodle.paint.open'); } catch {}
-    if (id && /^\d{1,16}$/.test(id)) openPainting(+id).then(ok => { if (!ok) say('That painting could not be opened with its layers.'); }, () => say('That painting could not be opened with its layers.')); }
+    if (id && /^\d{1,16}$/.test(id)) {
+      // Until the painting is fully open nothing can be touched: a stroke made meanwhile would vanish when it arrives.
+      opening = true; document.body.inert = true; $('#wait').hidden = false;
+      openPainting(+id).then(ok => ok, () => false).then(ok => { opening = false; document.body.inert = false; $('#wait').hidden = true; if (!ok) say('That painting could not be opened with its layers.'); });
+    } }
   // for the tests: paint without a hand
-  window.ATELIER = { st, unsaved, openPainting, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
+  window.ATELIER = { st, unsaved, openPainting, opening: () => opening, raise: (x, y, h) => { hgt[y * W + x] = h; }, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
 })();
