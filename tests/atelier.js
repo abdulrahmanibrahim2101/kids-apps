@@ -1,11 +1,12 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes|light|fine|speed>
+// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes|light|fine|speed|panel>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
 const srv=http.createServer((q,r)=>{let f=path.join(NEW,q.url.split('?')[0]);if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end()}r.writeHead(200,{'cache-control':'no-store','content-type':{'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'}[path.extname(f)]||'application/json'});r.end(d)})});
 (async()=>{await new Promise(r=>srv.listen(0,r));const U=`http://localhost:${srv.address().port}/`;
 const b=await chromium.launch();const cx=await b.newContext({viewport:{width:1280,height:800},serviceWorkers:'block'});const errs=[],reqs=[];
+if(G!=='panel')await cx.addInitScript(()=>{try{if(!localStorage.getItem('doodle.paint.sections'))localStorage.setItem('doodle.paint.sections',JSON.stringify(['colorBox','brushBox','sheetBox','layersBox','trayBox','lookBox']))}catch{}}); // every section open, except where the sections themselves are tested
 const p=await cx.newPage();p.setDefaultTimeout(8000);p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&errs.push(m.text()));p.on('request',q=>reqs.push(q.url()));
 await p.goto(U+'atelier.html');await p.waitForTimeout(300);
 const A=(f,a)=>p.evaluate(f,a),brush=id=>A(id=>ATELIER.setBrush(id),id),color=h=>A(h=>ATELIER.setColor(ATELIER.hexLin(h),''),h),size=v=>A(v=>{ATELIER.st.size=v},v),at=(x,y)=>A(([x,y])=>ATELIER.sample(x,y),[x,y]).catch(e=>{throw new Error('sample '+x+','+y+': '+e.message.slice(0,80))});
@@ -426,5 +427,20 @@ if(G==='speed'){
  await p.click('#clear');await A(id=>ATELIER.openPainting(id),id);await p.waitForTimeout(400);const after=await shot(0,0,1200,900);let w3=0,n3=0;for(let i=0;i<before.length;i++){const d=Math.abs(before[i]-after[i]);if(d>w3)w3=d;if(d>3)n3++}ok('and looks as it did, corner strokes included',w3<=6&&n3<200,'largest '+w3+', spots off by more than 3: '+n3);
  // it is quick enough: a whole-sheet redraw with four painted layers, on this machine
  const ms=await A(async()=>{const t=performance.now();ATELIER.setLook({light:200});await new Promise(q=>requestAnimationFrame(()=>requestAnimationFrame(q)));return performance.now()-t});ok('a redraw of the whole sheet is quick',ms<400,ms.toFixed(0)+' ms');
+}
+if(G==='panel'){
+ const openNow=()=>A(()=>[...document.querySelectorAll('details.group')].filter(d=>d.open).map(d=>d.id).join());
+ ok('six sections; the mixing tray and the light start folded away',await A(()=>document.querySelectorAll('details.group').length)===6&&await openNow()==='colorBox,brushBox,sheetBox,layersBox',await openNow());
+ ok('what is folded away cannot be seen, what is open can',!await p.isVisible('#trayAdd')&&!await p.isVisible('#light')&&await p.isVisible('#size')&&await p.isVisible('#page')&&await p.isVisible('#layerAdd'));
+ await p.click('#trayBox>summary');ok('tapping a heading opens its section',await p.isVisible('#trayAdd'));await p.click('#layersBox>summary');ok('and tapping again folds it',!await p.isVisible('#layerAdd'));await p.waitForTimeout(200);
+ await p.reload();await p.waitForTimeout(300);ok('the sections are as they were left after closing and opening the studio',await openNow()==='colorBox,brushBox,sheetBox,trayBox',await openNow());
+ await A(()=>localStorage.setItem('doodle.paint.sections','{"x":1}'));await p.reload();await p.waitForTimeout(300);ok('nonsense in storage falls back to the usual sections',await openNow()==='colorBox,brushBox,sheetBox,layersBox');
+ await A(()=>localStorage.setItem('doodle.paint.sections',JSON.stringify(['lookBox','nope','<x>'])));await p.reload();await p.waitForTimeout(300);ok('only sections that exist are opened',await openNow()==='lookBox');
+ // folded controls still hold their values and still work
+ await p.click('#lookBox>summary');await brush('oil');await size(60);await line([[300,300],[700,300]]);ok('painting works with sections folded',(await at(500,300)).cover>.5);
+ await A(()=>localStorage.removeItem('doodle.paint.sections'));await p.reload();await p.waitForTimeout(300);
+ ok('with the usual sections open on a tablet held sideways, the first three fit without scrolling',await A(()=>{const pn=document.querySelector('.panel').getBoundingClientRect(),sh=document.getElementById('sheetBox').getBoundingClientRect();return sh.bottom<=pn.bottom+1}),await A(()=>JSON.stringify([document.getElementById('sheetBox').getBoundingClientRect().bottom,document.querySelector('.panel').getBoundingClientRect().bottom])));
+ await p.screenshot({path:T+'/atelier-panel.png'});
+ for(const [w,h] of [[384,824],[824,384],[360,640],[800,1280]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const bad=[];for(const s of document.querySelectorAll('details.group>summary')){s.scrollIntoView({block:'center'});const q=s.getBoundingClientRect();if(!(q.height>=34&&q.width>=100&&q.left>=0&&q.right<=innerWidth+1))bad.push(s.textContent+':'+Math.round(q.width)+'x'+Math.round(q.height))}return{bad,side:document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: every heading can be reached and is big enough to tap`,!r.bad.length&&!r.side,JSON.stringify(r))}
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});
