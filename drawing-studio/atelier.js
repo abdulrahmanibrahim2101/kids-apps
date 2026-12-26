@@ -398,9 +398,10 @@
     z = Math.max(1, Math.min(8, z));
     panX = tx - cx - z * (fx - cx - px0) / z0; panY = ty - cy - z * (fy - cy - py0) / z0; zoom = z; place();
   }
+  let strokeColor = null;
   function dropStroke() { // a stroke that turns out to be the start of a two-finger move is taken back as if it never began
     if (active === null) return;
-    active = null;
+    active = null; strokeColor = null;
     if (undoNow) for (const t of undoNow.values()) {
       LAYERS.forEach(([arr, n], li) => { for (let y = 0; y < t.h; y++) arr.set(t.data[li].subarray(y * t.w * n, (y + 1) * t.w * n), ((t.y0 + y) * W + t.x0) * n); });
       touch(t.x0, t.y0, t.x0 + t.w, t.y0 + t.h);
@@ -414,7 +415,7 @@
   function begin(e, p) {
     active = e.pointerId;
     undoNow = new Map(); last = null; load = 1; carry = 0;
-    paintC = st.color.slice(); if (BRUSHES[st.brush].kind !== 'erase' && BRUSHES[st.brush].kind !== 'blend') usedColor(st.color);
+    paintC = st.color.slice(); strokeColor = BRUSHES[st.brush].kind !== 'erase' && BRUSHES[st.brush].kind !== 'blend' ? st.color.slice() : null; // listed under "Used" only if this stroke is kept
     strokes++; let seed = (strokes * 2654435761) >>> 0; // each stroke has its own bristles, the same on every run
     for (let i = 0; i < 32; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; streak[i] = 0.25 + 0.75 * seed / 4294967296; }
     masked = st.inside && !!st.page && findRegion(Math.max(0, Math.min(W - 1, p.x | 0)), Math.max(0, Math.min(H - 1, p.y | 0)));
@@ -463,8 +464,9 @@
       undo.push(undoNow); let sum = 0; for (const u of undo) sum += u.bytes;
       while (undo.length > 1 && (undo.length > UNDO_STEPS || sum > UNDO_BYTES)) sum -= undo.shift().bytes;
       $('#undo').disabled = false; rev++; painted = true;
+      if (strokeColor) usedColor(strokeColor);
     }
-    undoNow = null;
+    undoNow = null; strokeColor = null;
   };
   addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
   // if the page loses the pointers altogether (another app, a system gesture), nothing is left half-held
@@ -572,24 +574,30 @@
     $('#recent').innerHTML = recent.map((r, n) => sw(r, `data-recent="${n}" aria-label="A color used before"`)).join('');
   }
   $('#recent').addEventListener('click', e => { const b = e.target.closest('[data-recent]'); if (b) setColor(recent[+b.dataset.recent].slice()); });
-  // kept colors: only colors, six letters and digits each, in this browser's own storage
-  let keptColors = []; try { keptColors = (JSON.parse(localStorage.getItem('doodle.paint.kept')) || []).filter(h => /^#[0-9a-f]{6}$/.test(h)).slice(0, 12); } catch {}
-  let taking = false;
+  // Kept colors: only colors, six letters and digits each, in this browser's own storage. Showing them never writes.
+  // Every change starts from what is stored at that moment, so another open window's colors are not lost, and the
+  // list on screen changes only once the change has really been stored.
+  const readKept = () => { try { const v = JSON.parse(localStorage.getItem('doodle.paint.kept')); return (Array.isArray(v) ? v : []).filter(h => typeof h === 'string' && /^#[0-9a-f]{6}$/.test(h)).slice(0, 12); } catch { return []; } };
+  let keptColors = readKept(), taking = false;
+  function changeKept(change) { // change(list) returns the new list, or a message when there is nothing to do
+    const next = change(readKept()); if (typeof next === 'string') { keptColors = readKept(); showKept(); return say(next); }
+    try { localStorage.setItem('doodle.paint.kept', JSON.stringify(next)); } catch { keptColors = readKept(); showKept(); return say('That could not be kept on this device just now.'); }
+    keptColors = readKept(); if (!keptColors.length) taking = false; showKept();
+  }
   function showKept() {
-    $('#kept').innerHTML = keptColors.map((h, n) => `<button class="swatch${taking ? ' off' : ''}" data-kept="${n}" style="background:${h}" aria-label="${taking ? 'Take this kept color off' : 'A color you kept'}"></button>`).join('');
+    $('#kept').innerHTML = keptColors.map(h => `<button class="swatch${taking ? ' off' : ''}" data-kept="${h}" style="background:${h}" aria-label="${taking ? 'Take this kept color off' : 'A color you kept'}"></button>`).join('');
     $('#keptNone').hidden = keptColors.length > 0; $('#keptEdit').hidden = !keptColors.length; $('#keptEdit').textContent = taking ? 'Done' : 'Take off'; $('#keptEdit').classList.toggle('on', taking);
-    try { localStorage.setItem('doodle.paint.kept', JSON.stringify(keptColors)); } catch {}
   }
   $('#keep').addEventListener('click', () => {
-    const h = linHex(st.color); if (keptColors.includes(h)) return say('That color is already kept.');
-    if (keptColors.length >= 12) return say('Twelve kept colors is the most. Take one off first.');
-    keptColors.push(h); taking = false; showKept();
+    const h = linHex(st.color); taking = false;
+    changeKept(list => list.includes(h) ? 'That color is already kept.' : list.length >= 12 ? 'Twelve kept colors is the most. Take one off first.' : [...list, h]);
   });
-  $('#keptEdit').addEventListener('click', () => { taking = !taking; showKept(); });
+  $('#keptEdit').addEventListener('click', () => { taking = !taking; keptColors = readKept(); showKept(); });
   $('#kept').addEventListener('click', e => {
-    const b = e.target.closest('[data-kept]'); if (!b) return;
-    if (taking) { keptColors.splice(+b.dataset.kept, 1); if (!keptColors.length) taking = false; showKept(); } else setColor(hexLin(keptColors[+b.dataset.kept]));
+    const b = e.target.closest('[data-kept]'); if (!b) return; const h = b.dataset.kept;
+    if (taking) changeKept(list => list.filter(x => x !== h)); else setColor(hexLin(h));
   });
+  addEventListener('storage', e => { if (e.key === 'doodle.paint.kept' || e.key === null) { keptColors = readKept(); if (!keptColors.length) taking = false; showKept(); } }); // another window changed them
   // any color at all, through the device's own color chooser
   $('#any').addEventListener('input', e => { if (/^#[0-9a-f]{6}$/i.test(e.target.value)) setColor(hexLin(e.target.value.toLowerCase())); });
   showTray(); showKept();
