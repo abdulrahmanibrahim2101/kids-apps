@@ -568,6 +568,7 @@
     const h = linHex(c), at = recent.findIndex(r => linHex(r) === h);
     if (at === 0) return; if (at > 0) recent.splice(at, 1);
     recent.unshift(c.slice()); recent.length = Math.min(recent.length, 8);
+    $('#recentRow').hidden = false;
     $('#recent').innerHTML = recent.map((r, n) => sw(r, `data-recent="${n}" aria-label="A color used before"`)).join('');
   }
   $('#recent').addEventListener('click', e => { const b = e.target.closest('[data-recent]'); if (b) setColor(recent[+b.dataset.recent].slice()); });
@@ -686,6 +687,12 @@
   $('#finish').addEventListener('change', e => lookChanged({ finish: +e.target.value }));
   $('#surface').addEventListener('change', e => lookChanged({ surface: e.target.value }));
   setLook(); showLook();
+
+  /* ---------- the panel's sections fold away, and stay as they were left ---------- */
+  { const boxes = [...document.querySelectorAll('details.group[id]')], known = new Set(boxes.map(b => b.id));
+    let open = null; try { const v = JSON.parse(localStorage.getItem('doodle.paint.sections')); if (Array.isArray(v)) open = v.filter(id => known.has(id)); } catch {}
+    if (open) for (const b of boxes) b.open = open.includes(b.id);
+    for (const b of boxes) b.addEventListener('toggle', () => { try { localStorage.setItem('doodle.paint.sections', JSON.stringify(boxes.filter(x => x.open).map(x => x.id))); } catch {} }); }
 
   // leaving with unsaved work asks first
   document.querySelector('.back').addEventListener('click', e => { if (unsaved() && !confirm('Leave the Atelier? This painting has changes that are not saved.')) e.preventDefault(); });
