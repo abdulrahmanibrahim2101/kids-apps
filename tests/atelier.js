@@ -273,6 +273,15 @@ await p.click('#layerAdd');await color('#1f8a6a');await brush('oil');await line(
  let k2=await kept();ok('deleting a picture deletes its kept layers',!k2.some(r=>r.id===ks[0].id)&&k2.length===1,JSON.stringify(k2));
  await A(()=>{const s=JSON.parse(localStorage.getItem('doodle.settings')||'{}');s.atelier=false;localStorage.setItem('doodle.settings',JSON.stringify(s))});await p.reload();await p.waitForTimeout(300);await p.click('[data-go=gallery]');await p.waitForTimeout(300);await p.click(`.artbtn[data-id="${k2[0].id}"]`);await p.waitForTimeout(400);ok('with the Paint Studio switched off by a grown-up, "Keep painting" is not offered',!await p.isVisible('#viewPaint'));
  await A(()=>localStorage.removeItem('doodle.settings'));
+ // very thick paint survives saving exactly, and nothing can be painted while a painting is opening
+ await p.goto(U+'atelier.html');await p.waitForTimeout(300);await brush('oil');await size(60);await color('#1f8a6a');await line([[300,300],[700,300]]);await A(()=>{ATELIER.raise(500,300,11.5);ATELIER.raise(501,300,0.123456)});
+ ok('saved',await save()==='Saved in My Pictures');const last=(await kept()).sort((a,b)=>b.id-a.id)[0];
+ await p.goto(U);await p.waitForTimeout(300);await A(id=>sessionStorage.setItem('doodle.paint.open',String(id)),last.id);await p.addInitScript(()=>{const g=IDBObjectStore.prototype.get;IDBObjectStore.prototype.get=function(...a){const r=g.apply(this,a);if(this.name!=='layers')return r;const fake={};let cb=null;Object.defineProperty(fake,'onsuccess',{set(f){cb=f},get(){return cb}});r.onsuccess=()=>setTimeout(()=>{fake.result=r.result;cb&&cb()},1500);return fake}});
+ await p.goto(U+'atelier.html');await p.waitForTimeout(400);ok('while a painting is opening, the page says so',await p.isVisible('#wait')&&await A(()=>ATELIER.opening()));
+ {const q=await p.locator('#stage').boundingBox();await p.mouse.move(q.x+q.width*.5,q.y+q.height*.8);await p.mouse.down();await p.mouse.move(q.x+q.width*.7,q.y+q.height*.8,{steps:6});await p.mouse.up()}
+ ok('and a stroke made meanwhile paints nothing',(await at(720,720)).cover===0&&!await A(()=>ATELIER.unsaved()));
+ await p.waitForFunction(()=>!ATELIER.opening(),null,{timeout:15000});await p.waitForTimeout(300);ok('then it opens, and can be painted on',!await p.isVisible('#wait')&&(await at(500,300)).cover>.5);
+ const hh=await A(()=>[ATELIER.sample(500,300).thick,ATELIER.sample(501,300).thick]);ok('paint thicker than any brush makes it comes back exactly as thick',Math.abs(hh[0]-11.5)<1e-6&&Math.abs(hh[1]-0.123456)<1e-6,hh.join());
  // switching pages after hiding an outline
  await p.goto(U+'atelier.html');await p.waitForTimeout(300);await p.selectOption('#page','sun');await p.click('[data-lines]');await p.selectOption('#page','rainbow');ok('a newly chosen page shows its outline even if the last one was hidden',await A(()=>getComputedStyle(document.getElementById('lines')).visibility!=='hidden'&&ATELIER.st.showLines));
  // merging thick paint keeps its ridges
