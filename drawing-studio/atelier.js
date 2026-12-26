@@ -474,12 +474,17 @@
   // coloring pages a grown-up has switched off in the app stay off here too
   const hiddenPages = (() => { try { return (JSON.parse(localStorage.getItem('doodle.settings')) || {}).hideColor || []; } catch { return []; } })();
   const LESSONS = (window.DOODLE_LESSONS || []).filter(l => !hiddenPages.includes(l.id));
+  const PAGES = (window.ATELIER_PAGES || []).filter(g => g && typeof g.id === 'string' && Array.isArray(g.paths));
   function setPage(id) {
     st.page = id; st.showLines = true; lctx.clearRect(0, 0, W, H); barrier.fill(0); // a newly chosen page always shows its outline: an unseen outline would still stop the paint
-    const lesson = LESSONS.find(l => l.id === id);
+    const fine = PAGES.find(g => g.id === id), lesson = fine || LESSONS.find(l => l.id === id);
     if (lesson) {
-      lctx.save(); lctx.scale(W / 1000, W / 1000); lctx.lineCap = lctx.lineJoin = 'round'; lctx.strokeStyle = '#26232e'; lctx.lineWidth = 6;
-      for (const s of lesson.steps) for (const d of [s.paths].flat(Infinity)) lctx.stroke(new Path2D(d));
+      lctx.save(); lctx.scale(W / 1000, W / 1000); lctx.lineCap = lctx.lineJoin = 'round'; lctx.strokeStyle = '#26232e'; lctx.lineWidth = fine ? 3.2 : 6; // the intricate pages have finer lines
+      for (const d of fine ? fine.paths : lesson.steps.map(s => s.paths).flat(Infinity)) {
+        const path = new Path2D(d);
+        if (fine && fine.overlap) { lctx.globalCompositeOperation = 'destination-out'; lctx.fill(path); lctx.globalCompositeOperation = 'source-over'; } // each shape hides the lines behind it, like scales
+        lctx.stroke(path);
+      }
       lctx.restore();
       const a = lctx.getImageData(0, 0, W, H).data; for (let i = 0; i < N; i++) barrier[i] = a[i * 4 + 3] > 90 ? 1 : 0;
     }
@@ -569,7 +574,7 @@
   for (const [id, k] of [['size', 'size'], ['amount', 'paint'], ['water', 'water']]) $('#' + id).addEventListener('input', e => { st[k] = k === 'size' ? +e.target.value : e.target.value / 100; });
   $('#inside').addEventListener('change', e => { st.inside = e.target.checked; });
   $('#drying').addEventListener('change', e => { st.drying = e.target.value; });
-  $('#page').innerHTML = '<option value="">Blank canvas</option>' + LESSONS.map(l => `<option value="${l.id}">${l.title}</option>`).join('');
+  $('#page').innerHTML = '<option value="">Blank sheet</option>' + (PAGES.length ? '<optgroup label="Intricate">' + PAGES.map(g => `<option value="${g.id}">${g.title}</option>`).join('') + '</optgroup>' : '') + '<optgroup label="Simple">' + LESSONS.map(l => `<option value="${l.id}">${l.title}</option>`).join('') + '</optgroup>';
   // the outline is part of the saved picture, so on a sheet that has paint, changing it is a change to the painting
   $('#page').addEventListener('change', e => { setPage(e.target.value); if (painted) rev++; });
   $('#undo').addEventListener('click', undoLast);
@@ -705,7 +710,7 @@
     const made = []; layerNo = 0;
     for (const r of rec.layers) { const l = makeLayer(); unpack(await unsqueeze(r), l); l.name = String(r.name).slice(0, 20); l.visible = r.visible !== false; l.opacity = Math.max(0.1, Math.min(1, +r.opacity || 1)); made.push(l); }
     layers.length = 0; layers.push(...made); cur = Math.max(0, Math.min(layers.length - 1, rec.cur | 0)); bind(layers[cur]);
-    $('#page').value = LESSONS.some(l => l.id === rec.page) ? rec.page : ''; setPage($('#page').value); st.showLines = rec.showLines !== false;
+    $('#page').value = LESSONS.some(l => l.id === rec.page) || PAGES.some(g => g.id === rec.page) ? rec.page : ''; setPage($('#page').value); st.showLines = rec.showLines !== false;
     if (rec.look && typeof rec.look === 'object') { setLook({ surface: String(rec.look.surface), light: +rec.look.light, depth: +rec.look.depth, finish: +rec.look.finish }); showLook(); } // a painting saved before these existed keeps the look it had
     undo.length = 0; $('#undo').disabled = true; painted = true; rev++; savedRev = rev; showLayers(); touch(0, 0, W - 1, H - 1);
     return true;

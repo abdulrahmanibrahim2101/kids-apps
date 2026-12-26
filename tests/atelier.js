@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes|light>
+// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes|light|fine>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -120,7 +120,7 @@ if(G==='door'){
  await p.goto(U+'atelier.html');await p.waitForTimeout(300);const pages=await A(()=>[...document.querySelectorAll('#page option')].map(o=>o.value));ok('a coloring page switched off by a grown-up is not offered in the Paint Studio',!pages.includes('sun')&&pages.includes('butterfly'),pages.join());
  await A(()=>localStorage.removeItem('doodle.settings'));
  ok('the grown-ups area has the switch, on by default',await (async()=>{await p.goto(U);await p.waitForTimeout(300);return await A(()=>!!document.getElementById('optAtelier'))&&await p.isVisible('#openAtelier')})());
- const sw=fs.readFileSync(path.join(NEW,'sw.js'),'utf8');ok('the Paint Studio files are in the offline list',['atelier.html','atelier.css','atelier.js'].every(f=>sw.split('FILES')[1].split(';')[0].includes(`'${f}'`)));
+ const sw=fs.readFileSync(path.join(NEW,'sw.js'),'utf8');ok('the Paint Studio files are in the offline list',['atelier.html','atelier.css','atelier.js','atelier-pages.js'].every(f=>sw.split('FILES')[1].split(';')[0].includes(`'${f}'`)));
  // with no internet, after one visit to the app
  const cx2=await b.newContext({viewport:{width:1280,height:800}});const q=await cx2.newPage();q.on('pageerror',e=>errs.push(e.message));await q.goto(U);await q.waitForFunction(()=>navigator.serviceWorker&&navigator.serviceWorker.controller,null,{timeout:15000}).catch(()=>{});await q.waitForTimeout(800);await cx2.setOffline(true);
  await q.click('#openAtelier');await q.waitForURL(/atelier\.html/).catch(()=>{});await q.waitForTimeout(600);ok('with no internet the Paint Studio still opens',await q.isVisible('#stage').catch(()=>false)&&await q.evaluate(()=>!!window.ATELIER&&document.querySelectorAll('.brush').length===16).catch(()=>false));
@@ -379,5 +379,25 @@ if(G==='light'){
  await A(()=>ATELIER.setLook({surface:'<x>',light:NaN,depth:99,finish:7}));lk=await A(()=>({...ATELIER.look}));ok('values that make no sense are refused or brought within range',lk.surface==='rough'&&lk.light===90&&lk.depth===2&&lk.finish===2,JSON.stringify(lk));
  await p.screenshot({path:T+'/atelier-light.png'});
  for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const out=[];for(const id of ['light','depth','finish','surface']){const b=document.getElementById(id);b.scrollIntoView({block:'center'});const q=b.getBoundingClientRect();if(!(q.width>=60&&q.height>=20&&q.right<=innerWidth+1&&q.left>=0))out.push(id)}return{out,side:document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: the light and surface controls can be reached`,!r.out.length&&!r.side,JSON.stringify(r))}
+}
+if(G==='fine'){
+ const opts=await A(()=>[...document.querySelectorAll('#page optgroup')].map(g=>g.label+':'+g.children.length));ok('the picture list has an Intricate group of four and the Simple pages',opts.length===2&&opts[0]==='Intricate:4'&&/^Simple:\d+$/.test(opts[1])&&+opts[1].split(':')[1]>=6,opts.join());
+ const lines=()=>A(()=>{const d=document.getElementById('lines').getContext('2d').getImageData(0,0,1200,900).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i]>90)n++;return n});
+ const sweep=async(sx,sy)=>{const pts=[[sx,sy]];for(let y=20,k=0;y<=880;y+=45,k++)pts.push(k%2?[1180,y]:[20,y]);await line(pts,10)};
+ await brush('oil');await size(100);await color('#2a3fb0');
+ for(const [id,inside,outside,far] of [['p-mandala',[600,450],[600,395],[60,60]],['p-stars',[60,90],[60,150],[600,450]],['p-branch',[600,150],[1040,150],[1040,150]],['p-waves',[600,450],[600,520],[100,100]]]){
+  await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');await p.selectOption('#page',id);await p.waitForTimeout(200);const n=await lines();ok(id+': the page is drawn',n>20000,String(n));
+  if(id==='p-branch'){await sweep(600,150);ok(id+': painting the background leaves the leaves and berries bare',(await at(600,150)).cover>.5&&await A(()=>{let bare=0;for(let y=100;y<800;y+=6)for(let x=100;x<1100;x+=6)if(ATELIER.sample(x,y).cover===0)bare++;return bare})>300);continue}
+  await sweep(inside[0],inside[1]);const a=await at(inside[0],inside[1]),b=await at(outside[0],outside[1]),c=await at(far[0],far[1]);ok(id+': a stroke that starts in one shape fills it and stays out of the next',a.cover>.5&&b.cover===0&&c.cover===0,JSON.stringify([a.cover,b.cover,c.cover]));
+ }
+ // the smallest shapes are still big enough to paint
+ await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');await p.selectOption('#page','p-mandala');await size(40);await color('#d9261c');await sweep(600,335);const petal=await A(()=>{let n=0;for(let y=300;y<600;y+=2)for(let x=450;x<750;x+=2)if(ATELIER.sample(x,y).cover>.5)n++;return n*4});ok('one inner petal of the mandala can be painted by itself',petal>150&&petal<4000,String(petal));
+ // saved and opened again with its page
+ await p.click('#save');await p.waitForFunction(()=>!document.getElementById('note').hidden&&/Saved/.test(document.getElementById('note').textContent),null,{timeout:20000});const id=await A(()=>new Promise(res=>{const q=indexedDB.open('doodle-paintings',1);q.onsuccess=()=>{const g=q.result.transaction('layers').objectStore('layers').getAllKeys();g.onsuccess=()=>{q.result.close();res(Math.max(...g.result))}}}));
+ await p.click('#clear');await A(id=>ATELIER.openPainting(id),id);ok('a painting on an intricate page opens again on that page',await p.inputValue('#page')==='p-mandala'&&await lines()>20000);
+ // the child's Coloring screen is not given these
+ const idx=fs.readFileSync(path.join(NEW,'index.html'),'utf8')+fs.readFileSync(path.join(NEW,'app.js'),'utf8');ok('the app\'s own screens do not load the intricate pages',!/atelier-pages/.test(idx));
+ await p.goto(U);await p.waitForTimeout(300);await p.click('[data-go=color]');await p.waitForTimeout(300);ok('and her Coloring screen offers only the simple pages',await A(()=>!window.ATELIER_PAGES&&!document.body.textContent.includes('Mandala')));
+ await p.goto(U+'atelier.html');await p.waitForTimeout(300);await p.selectOption('#page','p-waves');await p.screenshot({path:T+'/atelier-fine.png'});
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});

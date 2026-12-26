@@ -149,7 +149,7 @@ Known limits of the prototype: one paint layer, no zoom, twelve undo steps, the 
 | A3 | Color | A mixing tray where dabs mix like paint and the mix can be painted with; the last eight colors used; up to twelve kept colors that stay on the device; any color through the device's own chooser. Thin see-through glazes move to A4 with the other brushes | In review |
 | A4 | More brushes | Sixteen in four groups. New: flat, fan and detail brushes, a sponge, a see-through glaze, a marker, a spray, charcoal and a pencil. Not yet: settings for each brush beyond size, paint and wetness, and watercolor that runs and blooms on wet paper | In review |
 | A5 | Light and surface | Where the light comes from, how strongly thick paint shows, matte, satin or glossy, and canvas, linen, smooth or rough paper. They are part of the painting: saved with it and restored when it is opened | In review |
-| A6 | Pages for grown-ups | Original, more intricate coloring pages, and a reference photo beside the canvas that never leaves the device | Not started |
+| A6 | Pages for grown-ups | Four intricate pages for the Paint Studio only, each drawn by this project's own rules: a mandala, star tiles, a leafy branch and waves. Not yet: more pages, and a reference photo beside the canvas that never leaves the device | In review |
 | A7 | A place in the app | A calm entry to the Atelier from the home screen, open to the child too, the Atelier in the offline cache, a way back that a child can find, and words a seven-year-old can read. A grown-up can switch the card off, and coloring pages they hid stay hidden there | In review |
 | A8 | Keepsakes | Replay a painting stroke by stroke, and export it at full size | Not started |
 
