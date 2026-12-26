@@ -36,6 +36,14 @@
     <div class="group">
       <div class="now"><span id="chip"></span><div><b id="chipName"></b><small>Mix on the canvas, then pick the result up</small></div><button id="pick" title="Pick a color from the painting">Pick</button></div>
       <div class="pigments" id="pigments"></div>
+      <div class="crow"><label class="anyc">Any color<input type="color" id="any" aria-label="Choose any color"></label><button id="keep" title="Keep this color for next time">Keep</button></div>
+      <div class="crow" id="recentRow"><small>Used</small><div class="swatches" id="recent"></div></div>
+      <div class="crow"><small>Kept</small><div class="swatches" id="kept"></div><small id="keptNone">none yet</small><button id="keptEdit" hidden>Take off</button></div>
+    </div>
+    <div class="group" id="trayBox">
+      <div class="ghead"><b>Mixing tray</b><span class="lbtns"><button id="trayAdd" title="Add a dab of the current color to the tray">+ Dab</button><button id="trayEmpty" disabled>Empty</button></span></div>
+      <div class="tray"><div id="trayDabs"></div><button id="trayMix" disabled aria-label="Use the mixed color" title="Use the mix"></button></div>
+      <small id="trayHint">Choose a color and tap + Dab. Add another color, and they mix like paint. Tap the mix to paint with it.</small>
     </div>
     <div class="group">
       <label>Size<input type="range" id="size" min="4" max="120" value="34"></label>

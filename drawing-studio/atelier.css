@@ -50,6 +50,21 @@ button,select,input{font:inherit;color:inherit}
 .pigments{display:grid;grid-template-columns:repeat(5,1fr);gap:0.45rem}
 .pigment{aspect-ratio:1;border-radius:50%;border:1px solid rgba(0,0,0,.6);box-shadow:inset 0 -0.2rem 0.4rem rgba(0,0,0,.28),inset 0 0.15rem 0.3rem rgba(255,255,255,.22);cursor:pointer;padding:0}
 .pigment.sel{outline:2px solid var(--brass);outline-offset:2px}
+.crow{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;min-height:max(2rem,34px)}
+.crow small{color:var(--dim);font-size:0.72rem;letter-spacing:.05em;text-transform:uppercase}
+.crow>button,.anyc{min-height:max(2.2rem,34px);padding:0 0.7rem;border:1px solid var(--edge);border-radius:0.45rem;background:transparent;cursor:pointer;font-size:0.85rem;display:inline-flex;align-items:center;gap:0.4rem;text-transform:none;letter-spacing:0;color:var(--ink);grid-template-columns:none}
+.crow>button.on{border-color:var(--brass);color:var(--brass)}
+#keep{margin-left:auto}#keptEdit{margin-left:auto}
+.anyc input{width:1.6rem;height:1.6rem;padding:0;border:0;background:none;cursor:pointer}
+.swatches{display:flex;gap:0.3rem;flex-wrap:wrap}
+.swatch{width:max(1.7rem,28px);height:max(1.7rem,28px);border-radius:50%;border:1px solid rgba(0,0,0,.6);padding:0;cursor:pointer}
+.swatch.off{outline:2px dashed var(--brass);outline-offset:1px}
+.tray{display:flex;gap:0.5rem;align-items:stretch;min-height:max(2.6rem,40px)}
+#trayDabs{flex:1;display:flex;border-radius:0.5rem;overflow:hidden;border:1px solid var(--edge);background:var(--wall)}
+#trayDabs i{display:block}
+#trayMix{width:max(3.2rem,48px);border-radius:0.5rem;border:2px solid var(--ink);cursor:pointer;padding:0}
+#trayMix:disabled{border-style:dashed;border-color:var(--edge);cursor:default}
+#trayHint{color:var(--dim);font-size:0.72rem;line-height:1.3}
 label{display:grid;grid-template-columns:4.6rem minmax(0,1fr);align-items:center;gap:0.6rem;color:var(--dim);font-size:0.82rem;letter-spacing:.05em;text-transform:uppercase}
 label.check{display:flex;text-transform:none;letter-spacing:0;color:var(--ink);font-size:0.9rem}
 label.check input{width:1.2rem;height:1.2rem;accent-color:var(--brass)}
