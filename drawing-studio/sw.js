@@ -1,6 +1,6 @@
 // Offline support: keeps the app working with no internet.
 // Bump VERSION whenever you change any file so the tablet picks up the update.
-const VERSION = 'doodle-v15';
+const VERSION = 'doodle-v16';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'lessons.js', 'atelier.html', 'atelier.css', 'atelier.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 

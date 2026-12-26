@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes>
+// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes|light>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -348,5 +348,36 @@ if(G==='brushes'){
  await p.screenshot({path:T+'/atelier-brushes.png'});
  for(const [w,h] of [[384,824],[824,384],[360,640],[1280,800],[800,1280]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const bad=[];for(const b of document.querySelectorAll('.brush')){b.scrollIntoView({block:'nearest',inline:'nearest'});const q=b.getBoundingClientRect();if(!(q.width>=28&&q.height>=28&&q.left>=-1&&q.right<=innerWidth+1&&q.top>=-1&&q.bottom<=innerHeight+1))bad.push(b.dataset.id+':'+Math.round(q.width)+'x'+Math.round(q.height)+'@'+Math.round(q.left)+','+Math.round(q.top))}const s=document.getElementById('stage').getBoundingClientRect();return{bad,side:document.documentElement.scrollWidth>innerWidth+1,stage:s.width*s.height/(innerWidth*innerHeight)}});ok(`${w}x${h}: every brush can be reached, and the sheet keeps its room`,!r.bad.length&&!r.side&&r.stage>.2,JSON.stringify(r))}
  await p.click('.brush[data-id="pencil"]');ok('tapping a brush in the list chooses it',await A(()=>ATELIER.st.brush)==='pencil');
+}
+if(G==='light'){
+ const asks=[];p.on('dialog',d=>{asks.push(d.message());d.accept()});
+ const set=(id,v,ev='input')=>p.evaluate(([id,v,ev])=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event(ev,{bubbles:true}))},[id,v,ev]);
+ // a ridge of thick paint running left to right: its upper side faces up, its lower side faces down
+ await brush('knife');await size(90);await color('#c98f2b');for(let k=0;k<3;k++)await line([[300,450],[900,450]]);await A(()=>ATELIER.dryAll());await p.waitForTimeout(250);
+ const lum=(x0,y0,w,h)=>A(([x0,y0,w,h])=>{const d=document.getElementById('paint').getContext('2d').getImageData(x0,y0,w,h).data;let s=0,q=0,lo=255,hi=0;const n=d.length/4;for(let i=0;i<d.length;i+=4){const v=(d[i]+d[i+1]+d[i+2])/3;s+=v;q+=v*v;if(v<lo)lo=v;if(v>hi)hi=v}return{mean:s/n,lo,hi,sd:Math.sqrt(Math.max(0,q/n-(s/n)**2))}},[x0,y0,w,h]);
+ const edge=await A(()=>{let top=0,bot=0;for(let y=380;y<520;y++){const c=ATELIER.sample(600,y).cover;if(c>.5&&!top)top=y;if(c>.5)bot=y}return{top,bot}});
+ const sides=async()=>({up:(await lum(400,edge.top-3,400,8)).mean,down:(await lum(400,edge.bot-4,400,8)).mean});
+ let s0=await sides();ok('lit from the upper left, the upper edge of a ridge is brighter than the lower',s0.up>s0.down+4,JSON.stringify(s0));
+ await set('light',135);await p.waitForTimeout(250);let s1=await sides();ok('with the light moved to the lower right, it is the other way round',s1.down>s1.up+4,JSON.stringify(s1));ok('the little sun turns with it',/rotate\(135deg\)/.test(await A(()=>document.getElementById('sun').style.transform)));
+ await set('light',315);await p.waitForTimeout(200);const full=await lum(350,432,500,36);await set('depth',0);await p.waitForTimeout(250);const flat=await lum(350,432,500,36);ok('Depth at nothing shows the paint flat',flat.sd<full.sd*.5,JSON.stringify([full,flat]));
+ await set('depth',200);await p.waitForTimeout(250);const deep=await lum(350,432,500,36);ok('Depth at double makes the ridges stronger',deep.sd>full.sd*1.15,JSON.stringify([full,deep]));await set('depth',100);
+ // finish
+ await brush('oil');await size(80);await color('#17151a');for(let k=0;k<3;k++)await line([[300,700],[900,700]]);await p.waitForTimeout(250);const satin=await lum(350,692,500,16);await set('finish',2,'change');await p.waitForTimeout(250);const gloss=await lum(350,692,500,16);await set('finish',0,'change');await p.waitForTimeout(250);const matte=await lum(350,692,500,16);
+ ok('glossy shines more than satin, and matte not at all',gloss.hi>satin.hi+5&&matte.hi<satin.hi-5,JSON.stringify([matte.hi,satin.hi,gloss.hi]));await set('finish',1,'change');
+ // surfaces
+ const bare=()=>lum(100,100,160,120);const looks={};for(const k of ['canvas','linen','smooth','rough']){await set('surface',k,'change');await p.waitForTimeout(300);const b=await bare();looks[k]=b.hi-b.lo}
+ ok('the four surfaces differ: smooth paper is the flattest, rough paper the most pitted',looks.smooth<looks.canvas&&looks.smooth<looks.linen&&looks.rough>looks.smooth*1.5,JSON.stringify(looks));
+ await brush('pastel');await size(70);await color('#a3162e');await set('surface','smooth','change');await line([[200,180],[1000,180]]);await set('surface','rough','change');await line([[200,260],[1000,260]]);
+ const rough=async y=>{const v=[];for(let x=300;x<=900;x+=3)v.push((await at(x,y)).cover);const m=v.reduce((a,b)=>a+b)/v.length;return Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length)};const gs=await rough(180),gr=await rough(260);ok('pastel lies evenly on smooth paper and breaks up on rough paper',gr>gs*1.5,gs+' '+gr);
+ ok('the numbers stay sound on every surface',await A(()=>ATELIER.sound()));
+ // it is part of the painting
+ const save=async()=>{await p.click('#save');await p.waitForFunction(()=>!document.getElementById('note').hidden,null,{timeout:20000});const t=await p.textContent('#note');await p.evaluate(()=>{document.getElementById('note').hidden=true});return t};
+ await set('light',90);await set('depth',150);await set('finish',2,'change');ok('saving',await save()==='Saved in My Pictures');await set('light',180);ok('changing the light on a painted sheet counts as an unsaved change',await A(()=>ATELIER.unsaved()));await set('light',90);await save();
+ const id=await A(()=>new Promise(res=>{const q=indexedDB.open('doodle-paintings',1);q.onsuccess=()=>{const g=q.result.transaction('layers').objectStore('layers').getAllKeys();g.onsuccess=()=>{q.result.close();res(Math.max(...g.result))}}}));
+ await p.click('#clear');let lk=await A(()=>({...ATELIER.look}));ok('New goes back to canvas, upper-left light, satin',lk.surface==='canvas'&&lk.light===315&&lk.depth===1&&lk.finish===1&&await p.inputValue('#surface')==='canvas',JSON.stringify(lk));
+ await A(id=>ATELIER.openPainting(id),id);lk=await A(()=>({...ATELIER.look}));ok('a painting opens again with its own light and surface',lk.surface==='rough'&&lk.light===90&&Math.abs(lk.depth-1.5)<1e-6&&lk.finish===2&&await p.inputValue('#finish')==='2',JSON.stringify(lk));
+ await A(()=>ATELIER.setLook({surface:'<x>',light:NaN,depth:99,finish:7}));lk=await A(()=>({...ATELIER.look}));ok('values that make no sense are refused or brought within range',lk.surface==='rough'&&lk.light===90&&lk.depth===2&&lk.finish===2,JSON.stringify(lk));
+ await p.screenshot({path:T+'/atelier-light.png'});
+ for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const out=[];for(const id of ['light','depth','finish','surface']){const b=document.getElementById(id);b.scrollIntoView({block:'center'});const q=b.getBoundingClientRect();if(!(q.width>=60&&q.height>=20&&q.right<=innerWidth+1&&q.left>=0))out.push(id)}return{out,side:document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: the light and surface controls can be reached`,!r.out.length&&!r.side,JSON.stringify(r))}
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});

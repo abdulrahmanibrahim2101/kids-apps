@@ -89,16 +89,24 @@
   layers.push(makeLayer()); bind(layers[0]);
   const grain = new Float32Array(N), region = new Uint8Array(N), barrier = new Uint8Array(N);
   const PAPER = hexLin('#f4efe2');
-  { // a woven canvas texture with a little irregularity, made once
+  // The surface under the paint. Thin paint lets it show, and dry media catch on it.
+  //   canvas: an even weave. linen: a finer, less regular weave. smooth: hot-pressed paper, nearly flat. rough: cold-pressed paper, pitted.
+  const SURFACES = { canvas: 'Canvas', linen: 'Linen', smooth: 'Smooth paper', rough: 'Rough paper' };
+  function makeSurface(kind) {
     let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
-    const gw = (W >> 3) + 2, gh = (H >> 3) + 2, g = new Float32Array(gw * gh); for (let i = 0; i < g.length; i++) g[i] = rnd();
+    const cell = kind === 'rough' ? 5 : 8, gw = (W / cell | 0) + 2, gh = (H / cell | 0) + 2, g = new Float32Array(gw * gh); for (let i = 0; i < g.length; i++) g[i] = rnd();
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const fx = x / 8, fy = y / 8, x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0;
+      const fx = x / cell, fy = y / cell, x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0;
       const n = (g[y0 * gw + x0] * (1 - tx) + g[y0 * gw + x0 + 1] * tx) * (1 - ty) + (g[(y0 + 1) * gw + x0] * (1 - tx) + g[(y0 + 1) * gw + x0 + 1] * tx) * ty;
-      const weave = 0.5 + 0.25 * Math.sin(x * 1.05) * Math.sin(y * 1.05) + 0.25 * Math.sin((x + y) * 0.37) * Math.sin((x - y) * 0.41);
-      grain[y * W + x] = Math.max(0, Math.min(1, 0.55 * weave + 0.45 * n));
+      let v;
+      if (kind === 'linen') v = 0.5 + 0.2 * Math.sin(x * 1.7 + 2.5 * n) * Math.sin(y * 1.45) + 0.12 * Math.sin((x + y) * 0.23) + 0.35 * (n - .5);
+      else if (kind === 'smooth') v = 0.5 + 0.22 * (n - .5);
+      else if (kind === 'rough') v = 0.5 + 1.25 * (n - .5);
+      else v = 0.55 * (0.5 + 0.25 * Math.sin(x * 1.05) * Math.sin(y * 1.05) + 0.25 * Math.sin((x + y) * 0.37) * Math.sin((x - y) * 0.41)) + 0.45 * n;
+      grain[y * W + x] = v < 0 ? 0 : v > 1 ? 1 : v;
     }
   }
+  makeSurface('canvas');
   const blobs = new Float32Array(N); // smooth blotches, for the sponge
   { let seed = 99; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
     const gw = (W / 7 | 0) + 2, gh = (H / 7 | 0) + 2, g = new Float32Array(gw * gh); for (let i = 0; i < g.length; i++) g[i] = rnd();
@@ -114,7 +122,19 @@
   const touch = (x0, y0, x1, y1) => { dirty = dirty ? [Math.min(dirty[0], x0), Math.min(dirty[1], y0), Math.max(dirty[2], x1), Math.max(dirty[3], y1)] : [x0, y0, x1, y1]; };
 
   // light from the upper left; H is the direction half-way between light and eye
-  const LX = -0.50, LY = -0.62, HZ = 0.92, HX = LX * 0.42, HY = LY * 0.42;
+  // The light. look.light is where it comes from, in degrees clockwise from straight above the sheet; 315 is the upper left.
+  // look.depth is how strongly thick paint shows, look.finish how much it shines (0 matte, 1 satin, 2 glossy).
+  const look = { light: 315, depth: 1, finish: 1, surface: 'canvas' };
+  let LX = 0, LY = 0, HX = 0, HY = 0, DEPTH = 2, SHINE = 1; const HZ = 0.92;
+  function setLook(next = {}) {
+    if (next.surface !== undefined && SURFACES[next.surface] && next.surface !== look.surface) { look.surface = next.surface; makeSurface(look.surface); }
+    if (Number.isFinite(next.light)) look.light = ((next.light % 360) + 360) % 360;
+    if (Number.isFinite(next.depth)) look.depth = Math.max(0, Math.min(2, next.depth));
+    if ([0, 1, 2].includes(next.finish)) look.finish = next.finish;
+    const a = look.light * Math.PI / 180; LX = 0.8 * Math.sin(a); LY = -0.8 * Math.cos(a); HX = LX * 0.42; HY = LY * 0.42;
+    DEPTH = 2 * look.depth; SHINE = [0, 1, 2.2][look.finish];
+    touch(0, 0, W - 1, H - 1);
+  }
   function render() {
     if (!dirty) return;
     const x0 = Math.max(0, dirty[0] - 2), y0 = Math.max(0, dirty[1] - 2), x1 = Math.min(W - 1, dirty[2] + 2), y1 = Math.min(H - 1, dirty[3] + 2);
@@ -137,10 +157,10 @@
       }
       const c = 1 - bare, lift = 0.05 * (1 - 0.7 * c); // the weave of the canvas shows where paint is thin
       hl += grain[il] * lift; hr += grain[ir] * lift; hu += grain[iu] * lift; hd += grain[id] * lift;
-      const gx = (hl - hr) * 2.0, gy = (hu - hd) * 2.0;
+      const gx = (hl - hr) * DEPTH, gy = (hu - hd) * DEPTH;
       let shade = 1 + (gx * LX + gy * LY); shade = shade < .55 ? .55 : shade > 1.45 ? 1.45 : shade;
       const inv = 1 / Math.sqrt(gx * gx + gy * gy + 1), nh = (gx * HX + gy * HY + HZ) * inv;
-      const shine = nh > 0 ? Math.pow(nh, 40) * c * (0.05 + 0.32 * w) : 0;
+      const shine = nh > 0 && SHINE ? Math.pow(nh, 40) * c * (0.05 + 0.32 * w) * SHINE + (SHINE > 1 ? Math.pow(nh, 40) * c * 0.1 : 0) : 0; // glossy paint shines even when dry
       const dim = (1 - 0.05 * w) * shade;
       r = r * dim + shine; g = g * dim + shine; b = b * dim + shine;
       px[o] = SRGB[r <= 0 ? 0 : r >= 1 ? 2048 : (r * 2048) | 0]; px[o + 1] = SRGB[g <= 0 ? 0 : g >= 1 ? 2048 : (g * 2048) | 0]; px[o + 2] = SRGB[b <= 0 ? 0 : b >= 1 ? 2048 : (b * 2048) | 0]; px[o + 3] = 255;
@@ -557,7 +577,7 @@
   $('#clear').addEventListener('click', () => {
     if (active !== null) return;
     if (unsaved() && !confirm('Start a fresh canvas? This painting has changes that are not saved.')) return;
-    layers.length = 0; layerNo = 0; cur = 0; layers.push(makeLayer()); bind(layers[0]); showLayers(); undo.length = 0; $('#undo').disabled = true; rev++; savedRev = rev; painted = false; touch(0, 0, W - 1, H - 1);
+    layers.length = 0; layerNo = 0; cur = 0; layers.push(makeLayer()); bind(layers[0]); showLayers(); setLook({ surface: 'canvas', light: 315, depth: 1, finish: 1 }); showLook(); undo.length = 0; $('#undo').disabled = true; rev++; savedRev = rev; painted = false; touch(0, 0, W - 1, H - 1);
   });
 
   /* ---------- layers ---------- */
@@ -621,6 +641,16 @@
   for (const [id, op] of [['layerAdd', 'add'], ['layerUp', 'up'], ['layerDown', 'down'], ['layerMerge', 'merge'], ['layerDel', 'delete']]) $('#' + id).addEventListener('click', () => layerOp(op));
   $('#opacity').addEventListener('input', e => layerOp('opacity', e.target.value / 100));
 
+  /* ---------- light and surface ---------- */
+  $('#surface').innerHTML = Object.entries(SURFACES).map(([id, n]) => `<option value="${id}">${n}</option>`).join('');
+  function showLook() { $('#light').value = look.light; $('#depth').value = Math.round(look.depth * 100); $('#finish').value = look.finish; $('#surface').value = look.surface; $('#sun').style.transform = `rotate(${look.light}deg)`; }
+  const lookChanged = next => { if (active !== null) return showLook(); setLook(next); if (painted) rev++; showLook(); }; // how the painting is lit is part of the picture that is saved
+  $('#light').addEventListener('input', e => lookChanged({ light: +e.target.value }));
+  $('#depth').addEventListener('input', e => lookChanged({ depth: e.target.value / 100 }));
+  $('#finish').addEventListener('change', e => lookChanged({ finish: +e.target.value }));
+  $('#surface').addEventListener('change', e => lookChanged({ surface: e.target.value }));
+  setLook(); showLook();
+
   // leaving with unsaved work asks first
   document.querySelector('.back').addEventListener('click', e => { if (unsaved() && !confirm('Leave the Atelier? This painting has changes that are not saved.')) e.preventDefault(); });
   window.addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
@@ -663,7 +693,7 @@
   const unsqueeze = async r => new Uint8Array(await (r.gz ? new Response(r.data.stream().pipeThrough(new DecompressionStream('gzip'))) : new Response(r.data)).arrayBuffer());
   const paintingsDb = () => new Promise((res, rej) => { const r = indexedDB.open('doodle-paintings', 1); r.onupgradeneeded = () => r.result.createObjectStore('layers', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   async function keepLayers(id, snap) {
-    const rec = { id, v: 1, page: snap.page, showLines: snap.showLines, cur: snap.cur, layers: [] };
+    const rec = { id, v: 1, page: snap.page, showLines: snap.showLines, cur: snap.cur, look: snap.look, layers: [] };
     for (const l of snap.layers) rec.layers.push({ name: l.name, visible: l.visible, opacity: l.opacity, ...await squeeze(l.packed) });
     const db = await paintingsDb();
     try { await new Promise((res, rej) => { const tx = db.transaction('layers', 'readwrite'); tx.objectStore('layers').put(rec); tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); }); } finally { db.close(); }
@@ -676,6 +706,7 @@
     for (const r of rec.layers) { const l = makeLayer(); unpack(await unsqueeze(r), l); l.name = String(r.name).slice(0, 20); l.visible = r.visible !== false; l.opacity = Math.max(0.1, Math.min(1, +r.opacity || 1)); made.push(l); }
     layers.length = 0; layers.push(...made); cur = Math.max(0, Math.min(layers.length - 1, rec.cur | 0)); bind(layers[cur]);
     $('#page').value = LESSONS.some(l => l.id === rec.page) ? rec.page : ''; setPage($('#page').value); st.showLines = rec.showLines !== false;
+    if (rec.look && typeof rec.look === 'object') { setLook({ surface: String(rec.look.surface), light: +rec.look.light, depth: +rec.look.depth, finish: +rec.look.finish }); showLook(); } // a painting saved before these existed keeps the look it had
     undo.length = 0; $('#undo').disabled = true; painted = true; rev++; savedRev = rev; showLayers(); touch(0, 0, W - 1, H - 1);
     return true;
   }
@@ -689,7 +720,7 @@
     touch(0, 0, W - 1, H - 1); render();
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(view, 0, 0); if (st.showLines) x.drawImage(lines, 0, 0); // a hidden outline, like a hidden layer, is not in the picture
     const t = document.createElement('canvas'); t.width = 360; t.height = 270; t.getContext('2d').drawImage(c, 0, 0, 360, 270);
-    let snap = null; try { snap = { page: st.page, showLines: st.showLines, cur, layers: layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, packed: pack(l) })) }; } catch {} // every layer, hidden ones too, as they are at this moment
+    let snap = null; try { snap = { page: st.page, showLines: st.showLines, cur, look: { ...look }, layers: layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, packed: pack(l) })) }; } catch {} // every layer, hidden ones too, as they are at this moment
     let stored = false;
     try {
       const blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!blob) throw 0;
@@ -715,5 +746,5 @@
       openPainting(+id).then(ok => ok, () => false).then(ok => { opening = false; document.body.inert = false; $('#wait').hidden = true; if (!ok) say('That painting could not be opened with its layers.'); });
     } }
   // for the tests: paint without a hand
-  window.ATELIER = { st, unsaved, trayMix: () => { const m = trayMix(); return m && linHex(m); }, openPainting, opening: () => opening, raise: (x, y, h) => { hgt[y * W + x] = h; }, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, view: () => ({ zoom, panX, panY }), undoDepth: () => undo.length, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
+  window.ATELIER = { st, unsaved, look, setLook, trayMix: () => { const m = trayMix(); return m && linHex(m); }, openPainting, opening: () => opening, raise: (x, y, h) => { hgt[y * W + x] = h; }, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, view: () => ({ zoom, panX, panY }), undoDepth: () => undo.length, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
 })();
