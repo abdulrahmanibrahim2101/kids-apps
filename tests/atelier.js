@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes|light|fine>
+// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes|light|fine|speed>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -399,5 +399,27 @@ if(G==='fine'){
  const idx=fs.readFileSync(path.join(NEW,'index.html'),'utf8')+fs.readFileSync(path.join(NEW,'app.js'),'utf8');ok('the app\'s own screens do not load the intricate pages',!/atelier-pages/.test(idx));
  await p.goto(U);await p.waitForTimeout(300);await p.click('[data-go=color]');await p.waitForTimeout(300);ok('and her Coloring screen offers only the simple pages',await A(()=>!window.ATELIER_PAGES&&!document.body.textContent.includes('Mandala')));
  await p.goto(U+'atelier.html');await p.waitForTimeout(300);await p.selectOption('#page','p-waves');await p.screenshot({path:T+'/atelier-fine.png'});
+}
+if(G==='speed'){
+ // the fast paths must draw exactly what the plain way draws
+ const shot=(x,y,w,h)=>A(([x,y,w,h])=>Array.from(document.getElementById('paint').getContext('2d').getImageData(x,y,w,h).data),[x,y,w,h]);
+ const redraw=async()=>{await A(()=>ATELIER.setLook({}));await p.waitForTimeout(250)};
+ await p.selectOption('#drying','wet'); // so that the paint does not change between the two pictures
+ await brush('knife');await size(80);await color('#c98f2b');await line([[300,300],[700,300]]);await p.click('#layerAdd');await brush('oil');await color('#2a3fb0');await line([[500,200],[500,500]]);await p.waitForTimeout(300);
+ const part=await shot(200,150,600,400);await redraw();const whole=await shot(200,150,600,400);let worst=0;for(let i=0;i<part.length;i++)worst=Math.max(worst,Math.abs(part[i]-whole[i]));
+ ok('what was drawn stroke by stroke equals a redraw of the whole sheet',worst===0,'largest difference '+worst);
+ const edge=await shot(0,0,1200,2);ok('bare sheet far from any paint is still drawn, lit by its weave',edge.filter((v,i)=>i%4===0).every(v=>v>200)&&new Set(edge.filter((v,i)=>i%4===0)).size>3);
+ // paint right at the border of what a layer knows it holds
+ await brush('oil');await size(30);await line([[60,60],[61,61]]);await line([[1140,840],[1141,841]]);await p.waitForTimeout(300);const a1=await shot(20,20,80,80);await redraw();const a2=await shot(20,20,80,80);let w2=0;for(let i=0;i<a1.length;i++)w2=Math.max(w2,Math.abs(a1[i]-a2[i]));ok('paint at the edge of a layer\'s painted part is drawn the same either way, shadows included',w2===0,String(w2));
+ // drying only touches wet paint, and dries all of it
+ await A(()=>{ATELIER.st.drying='fast'});await p.selectOption('#drying','fast');await p.waitForFunction(()=>ATELIER.sample(500,350).wet===0&&ATELIER.sample(60,60).wet===0,null,{timeout:60000}).catch(()=>{});
+ ok('paint dries by itself everywhere it was put, on every layer',(await at(500,350)).wet===0&&(await at(60,60)).wet===0&&(await at(1140,840)).wet===0&&(await at(500,350)).cover>.5);
+ await p.click('#layerAdd');await line([[200,700],[400,700]]);await p.click('#dry');ok('"Dry" dries every layer',await A(()=>{for(let y=0;y<900;y+=5)for(let x=0;x<1200;x+=5)if(ATELIER.sample(x,y).wet>0)return false;return true}));
+ // a painting opened again knows where its paint is
+ await p.click('#save');await p.waitForFunction(()=>!document.getElementById('note').hidden&&/Saved/.test(document.getElementById('note').textContent),null,{timeout:20000});const before=await shot(0,0,1200,900);
+ const id=await A(()=>new Promise(res=>{const q=indexedDB.open('doodle-paintings',1);q.onsuccess=()=>{const g=q.result.transaction('layers').objectStore('layers').getAllKeys();g.onsuccess=()=>{q.result.close();res(Math.max(...g.result))}}}));
+ await p.click('#clear');await A(id=>ATELIER.openPainting(id),id);await p.waitForTimeout(400);const after=await shot(0,0,1200,900);let w3=0,n3=0;for(let i=0;i<before.length;i++){const d=Math.abs(before[i]-after[i]);if(d>w3)w3=d;if(d>3)n3++}ok('and looks as it did, corner strokes included',w3<=6&&n3<200,'largest '+w3+', spots off by more than 3: '+n3);
+ // it is quick enough: a whole-sheet redraw with four painted layers, on this machine
+ const ms=await A(async()=>{const t=performance.now();ATELIER.setLook({light:200});await new Promise(q=>requestAnimationFrame(()=>requestAnimationFrame(q)));return performance.now()-t});ok('a redraw of the whole sheet is quick',ms<400,ms.toFixed(0)+' ms');
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});
