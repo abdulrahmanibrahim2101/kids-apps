@@ -32,7 +32,11 @@ const paintings = (() => {
   const run = async (mode, fn) => { const d = await open(); try { return await new Promise((res, rej) => { const t = d.transaction('layers', mode), q = fn(t.objectStore('layers')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error); }); } finally { d.close(); } };
   return {
     async has(id) { try { return (await run('readonly', s => s.count(id))) > 0; } catch { return false; } },
-    async forget(id) { try { await run('readwrite', s => id === undefined ? s.clear() : s.delete(id)); } catch {} },
+    async forget(id) { try { await run('readwrite', s => id === undefined ? s.clear() : s.delete(id)); return true; } catch { return false; } },
+    // Layers whose picture is gone are of no use to anyone and must not linger. keep: the numbers of the pictures that exist.
+    async sweep(keep) {
+      try { const have = await run('readonly', s => s.getAllKeys()), gone = have.filter(id => !keep.has(id)); for (const id of gone) await run('readwrite', s => s.delete(id)); return gone.length; } catch { return 0; }
+    },
   };
 })();
 const gallery = (() => {
@@ -62,9 +66,12 @@ const gallery = (() => {
       }
       return false;
     },
-    async all() { let a = []; try { a = await run('readonly', s => s.getAll()); } catch {} return byNew(a); },
-    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch {} await paintings.forget(id); },
-    async clear() { try { await run('readwrite', s => s.clear()); } catch {} await paintings.forget(); },
+    async all() { let a = [], read = false; try { a = await run('readonly', s => s.getAll()); read = true; } catch {} if (read) paintings.sweep(new Set(a.map(x => x.id))); return byNew(a); }, // only when the list was really read: a failed read must not look like "no pictures"
+    // Deleting: the picture goes first. If that fails nothing else is touched, and the answer is false, so it is never
+    // reported as deleted while it is still there, and never left without its layers. Its layers go next; should that
+    // fail, they are swept away the next time the pictures are listed.
+    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch { return false; } await paintings.forget(id); return true; },
+    async clear() { try { await run('readwrite', s => s.clear()); } catch { return false; } await paintings.forget(); return true; },
   };
 })();
 
@@ -826,7 +833,8 @@ $('#viewClose').addEventListener('click', closeViewer);
 $('#viewDelete').addEventListener('click', async () => {
   const v = await ask('Delete this picture?', 'It will be gone for good.', [{ label: 'Keep it', value: false }, { label: 'Delete', value: true, cls: 'primary' }]);
   if (!v) return;
-  await gallery.del(viewing.id); closeViewer(); renderGallery();
+  if (!await gallery.del(viewing.id)) { toast('That picture could not be deleted. It is still here.'); return; }
+  closeViewer(); renderGallery();
 });
 $('#viewEdit').addEventListener('click', () => { closeViewer(); openStudio('free', null, viewing.blob); });
 
@@ -886,7 +894,8 @@ $('#deleteAll').addEventListener('click', async () => {
   const v = await ask('Delete ALL pictures?', 'Every saved picture on this tablet will be removed.', [
     { label: 'Cancel', value: false }, { label: 'Delete all', value: true, cls: 'primary' }]);
   if (!v) return;
-  await gallery.clear(); renderParent();
+  if (!await gallery.clear()) toast('The pictures could not be deleted. They are still here.');
+  renderParent();
 });
 
 /* ---------- offline support when installed ---------- */

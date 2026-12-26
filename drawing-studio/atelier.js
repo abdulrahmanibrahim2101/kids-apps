@@ -439,7 +439,10 @@
   });
   // moves and endings are followed on the whole page, so a finger that leaves the sheet is never lost track of
   addEventListener('pointermove', e => {
-    if (e.pointerType === 'pen') { lastPen = performance.now(); if (active !== null && active !== e.pointerId) dropStroke(); } // the pen is near: what the hand began is taken back
+    if (e.pointerType === 'pen') { // the pen is near: whatever the hand had begun is taken back, a stroke, a zoom or a pick
+      lastPen = performance.now(); if (active !== null && active !== e.pointerId) dropStroke();
+      if (fingers.size || pickWith !== null) { fingers.clear(); pinch = null; afterPinch = false; pickWith = null; }
+    }
     if (fingers.has(e.pointerId)) {
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && fingers.size === 2) { const g = spread(); zoomAbout(pinch.zoom * g.d / pinch.d, pinch.x, pinch.y, g.x, g.y, pinch.zoom, pinch.panX, pinch.panY); return; }
