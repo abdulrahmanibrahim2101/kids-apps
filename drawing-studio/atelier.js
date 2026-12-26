@@ -55,6 +55,19 @@
     }
     out3[0] = R < 0 ? 0 : R > 1 ? 1 : R; out3[1] = G < 0 ? 0 : G > 1 ? 1 : G; out3[2] = B < 0 ? 0 : B > 1 ? 1 : B;
   }
+  // several paints at once, each with its parts: all are mixed as pigments together, and only the result is turned back
+  // into a color, so the same paints in the same proportions give the same mix whatever order they were added in
+  function mixMany(dabs) {
+    let total = 0; const A = new Float32Array(BANDS);
+    for (const [c, parts] of dabs) total += parts * strength(c[0], c[1], c[2]);
+    for (const [c, parts] of dabs) {
+      const w = parts * strength(c[0], c[1], c[2]) / total;
+      for (let k = 0; k < BANDS; k++) { let v = c[0] * SR[k] + c[1] * SG[k] + c[2] * SB[k]; v = v < .012 ? .012 : v > 1 ? 1 : v; A[k] += w * (1 - v) * (1 - v) / (2 * v); }
+    }
+    let R = 0, G = 0, B = 0;
+    for (let k = 0; k < BANDS; k++) { const m = 1 + A[k] - Math.sqrt(A[k] * A[k] + 2 * A[k]); R += DR[k] * m; G += DG[k] * m; B += DB[k] * m; }
+    return [R, G, B].map(v => v < 0 ? 0 : v > 1 ? 1 : v);
+  }
   function mixColors(a, b, t) { loadBrushPaint(b[0], b[1], b[2]); mixWithBrush(a[0], a[1], a[2], t); return [out3[0], out3[1], out3[2]]; }
   const toLin = v => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
   const hexLin = h => [1, 3, 5].map(i => toLin(parseInt(h.slice(i, i + 2), 16)));
@@ -480,11 +493,7 @@
      Recent colors are the last ones painted with. Kept colors stay on this device until taken off. */
   const tray = []; // the dabs in it: [color, parts]
   const sw = (c, attrs) => `<button class="swatch" ${attrs} style="background:${linHex(c)}"></button>`;
-  function trayMix() { // every dab weighs the same, whichever order they went in
-    let mix = null, parts = 0;
-    for (const [c, n] of tray) { mix = mix ? mixColors(mix, c, n / (parts + n)) : c.slice(); parts += n; }
-    return mix;
-  }
+  const trayMix = () => tray.length ? (tray.length === 1 ? tray[0][0].slice() : mixMany(tray)) : null; // every dab weighs the same, whichever order they went in
   function showTray() {
     const mix = trayMix();
     $('#trayMix').style.background = mix ? linHex(mix) : 'transparent'; $('#trayMix').disabled = !mix; $('#trayEmpty').disabled = !mix;
