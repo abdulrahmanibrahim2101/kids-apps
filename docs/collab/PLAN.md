@@ -137,20 +137,20 @@ Proposed on 2026-12-25 at the owner's request: real brushes, layers, painting in
 - **Inside the lines.** On any coloring page a stroke can be kept inside the shape it starts in, or painted freely.
 - Fifteen named pigments, picking a mixed color back off the canvas, undo, saving into My Pictures.
 
-Known limits of the prototype: one paint layer, no zoom, twelve undo steps, the paint is worked out on the processor (speed on the real tablet is untested), and a saved painting reopens as a flat picture.
+Still true after A1 to A7: the paint is worked out on the processor, and speed and feel on the real tablet, with the S Pen and a resting hand, are untested. Measured in a browser slowed four times, a redraw of the whole sheet takes about 140 ms.
 
 ## Milestones
 
 | # | Milestone | What the painter notices | Status |
 |---|---|---|---|
 | A0 | Prototype paint engine | Everything listed above | Merged |
-| A1 | Layers | Up to four sheets of paint: add, hide, reorder, fade, merge, delete. The brush works on one and never disturbs the others; each has its own wet and dry paint. The outline is its own layer and can be hidden. A saved painting keeps its layers, hidden ones too, and "Keep painting" in My Pictures opens it again as it was. Pictures saved before this open as before | In review |
-| A2 | Comfort | Two fingers zoom and move the sheet and never paint; Fit brings it back. The pen's pressure sets how much paint. A hand resting on the glass while the pen is in use is ignored. Undo keeps thirty strokes. Not yet: pen tilt, and speed on the real tablet (moving the paint to the graphics chip if needed), which needs a trial on the tablet first | In review |
-| A3 | Color | A mixing tray where dabs mix like paint and the mix can be painted with; the last eight colors used; up to twelve kept colors that stay on the device; any color through the device's own chooser. Thin see-through glazes move to A4 with the other brushes | In review |
-| A4 | More brushes | Sixteen in four groups. New: flat, fan and detail brushes, a sponge, a see-through glaze, a marker, a spray, charcoal and a pencil. Not yet: settings for each brush beyond size, paint and wetness, and watercolor that runs and blooms on wet paper | In review |
-| A5 | Light and surface | Where the light comes from, how strongly thick paint shows, matte, satin or glossy, and canvas, linen, smooth or rough paper. They are part of the painting: saved with it and restored when it is opened | In review |
-| A6 | Pages for grown-ups | Four intricate pages for the Paint Studio only, each drawn by this project's own rules: a mandala, star tiles, a leafy branch and waves. Not yet: more pages, and a reference photo beside the canvas that never leaves the device | In review |
-| A7 | A place in the app | A calm entry to the Atelier from the home screen, open to the child too, the Atelier in the offline cache, a way back that a child can find, and words a seven-year-old can read. A grown-up can switch the card off, and coloring pages they hid stay hidden there | In review |
+| A1 | Layers | Up to four sheets of paint: add, hide, reorder, fade, merge, delete. The brush works on one and never disturbs the others; each has its own wet and dry paint. The outline is its own layer and can be hidden. A saved painting keeps its layers, hidden ones too, and "Keep painting" in My Pictures opens it again as it was. Pictures saved before this open as before | Merged |
+| A2 | Comfort | Two fingers zoom and move the sheet and never paint; Fit brings it back. The pen's pressure sets how much paint. A hand resting on the glass while the pen is in use is ignored. Undo keeps thirty strokes. Not yet: pen tilt, and speed on the real tablet (moving the paint to the graphics chip if needed), which needs a trial on the tablet first | Merged |
+| A3 | Color | A mixing tray where dabs mix like paint and the mix can be painted with; the last eight colors used; up to twelve kept colors that stay on the device; any color through the device's own chooser. Thin see-through glazes move to A4 with the other brushes | Merged |
+| A4 | More brushes | Sixteen in four groups. New: flat, fan and detail brushes, a sponge, a see-through glaze, a marker, a spray, charcoal and a pencil. Not yet: settings for each brush beyond size, paint and wetness, and watercolor that runs and blooms on wet paper | Merged |
+| A5 | Light and surface | Where the light comes from, how strongly thick paint shows, matte, satin or glossy, and canvas, linen, smooth or rough paper. They are part of the painting: saved with it and restored when it is opened | Merged |
+| A6 | Pages for grown-ups | Four intricate pages for the Paint Studio only, each drawn by this project's own rules: a mandala, star tiles, a leafy branch and waves. Not yet: more pages, and a reference photo beside the canvas that never leaves the device | Merged |
+| A7 | A place in the app | A calm entry to the Atelier from the home screen, open to the child too, the Atelier in the offline cache, a way back that a child can find, and words a seven-year-old can read. A grown-up can switch the card off, and coloring pages they hid stay hidden there | Merged |
 | A8 | Keepsakes | Replay a painting stroke by stroke, and export it at full size | Not started |
 
 ## Decided by the owner (2026-12-25)
@@ -159,8 +159,19 @@ Known limits of the prototype: one paint layer, no zoom, twelve undo steps, the 
 2. **She may use it too.** The Atelier is open from the home screen, not behind the grown-ups question. So everything in it must keep to the limits for screens a child can reach: nothing leaves the tablet, and no links out.
 3. **Brainstorm with the reviewer.** The questions in `docs/collab/ASTRA_BRAINSTORM_ATELIER.md` are put to Codex on the pull request, and the answers shape the order below.
 
-Still open: the order of A1 to A8. Layers come first unless the brainstorm or a trial on the real tablet says otherwise.
+The order taken was A7, A1, A2, A3, A4, A5, A6, each reviewed by Codex and merged by Claude under the owner's standing permission of 2026-12-25.
 
 ## Rules that stay
 
 Nothing in the Atelier is sent anywhere. No accounts, no sharing, no purchases. Only original pages and brushes: ideas may come from other painting apps, artwork and look may not. Saved pictures already on the tablet must keep opening. Duo stays on its own sheet with a crayon, and is not connected to the Atelier.
+
+## Waiting for the owner (as of 2026-12-26)
+
+- **Try the Paint Studio on the real tablet and phone.** Everything in it has been checked only in a desktop browser at tablet and phone sizes. What to look for: whether the brush keeps up with a finger and the S Pen, whether a resting hand leaves marks, and whether two-finger zoom feels right.
+- **Add the database for the pairing service.** The service is deployed on the owner's Vercel account and refuses all pairing until an Upstash Redis store is connected to it in the Vercel dashboard. Until then the Duo connection trial (D2b) cannot be run.
+- **The brainstorm with Astra.** Codex on GitHub only reviews; it will not answer `docs/collab/ASTRA_BRAINSTORM_ATELIER.md` from a comment. It needs a Codex task started by the owner.
+- **The child with "Let me try".** Milestone 4 still waits for what the owner sees.
+
+## Next, without the owner
+
+A8 (replaying a painting stroke by stroke), the rest of A4 (settings for each brush, watercolor that runs on wet paper), the rest of A6 (more pages, a reference photo beside the sheet). Exporting a painting at full size belongs behind the grown-ups question, like the app's existing download.
