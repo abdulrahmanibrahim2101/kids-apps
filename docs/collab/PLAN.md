@@ -25,6 +25,8 @@ The owner tries milestone 1 on the real tablet with the child, without coaching,
 
 # Plan: Duo, and tools the owner likes in other drawing apps
 
+This paragraph is history: it records how the plan came about. For where things stand, read the table under "Order of work".
+
 Proposed on 2026-12-25 at the owner's request. Astra reviewed the first version and asked for changes (verdict: changes needed). This version follows that review: who is verified and how, a precise privacy exception, one agreed order for marks, Duo kept apart from personal artwork, a connection trial on the real networks early, and smaller pull requests. Merging this file is the owner's approval. Nothing here is built yet.
 
 ## Order of work
@@ -88,8 +90,8 @@ The first version is deliberately small: one blank sheet and one crayon each.
 | # | Milestone | What it is | Status |
 |---|---|---|---|
 | D1 | Two sheets, one order | A local prototype inside the tests: two canvases exchanging Free Draw crayon strokes, with the host's numbering. Tests for crossed strokes, order and duplicates. Solo drawing, saving and Undo stay exactly as they are. No network | Merged |
-| D2a | Pairing service | The service in `duo-service/` with a managed Redis store from the Vercel Marketplace: single atomic claim of an invitation, expiry, quotas, cleanup and a check of what is logged. It handles no drawing data. Created on the owner's Vercel account only when the owner says so | Merged. Nothing is created on Vercel yet |
-| D2b | Connection-only trial | Adults only: pair, compare check words, approve, see "connected", cancel and time out, on the two real networks. No drawing. This comes before D1 is taken any further, because two windows on one computer do not show that the two homes can connect | In review. The test page is built and works between two browser windows. The trial on the two real networks waits for the owner to create the service. Until the Duo PIN exists (D3b), no service address is published: the owner types it into the test page on each device, each time, and it is not kept |
+| D2a | Pairing service | The service in `duo-service/` with a managed Redis store from the Vercel Marketplace: single atomic claim of an invitation, expiry, quotas, cleanup and a check of what is logged. It handles no drawing data. Created on the owner's Vercel account only when the owner says so | Merged. Deployed on 2026-12-25, with the owner's yes, as the project `doodle-duo` on the owner's Vercel account, from the reviewed code (the build checks the files against their hashes). It has no store yet, so it refuses every pairing |
+| D2b | Connection-only trial | Adults only: pair, compare check words, approve, see "connected", cancel and time out, on the two real networks. No drawing. This comes before D1 is taken any further, because two windows on one computer do not show that the two homes can connect | In review. The test page is built and works between two browser windows. The test page is merged. The service is deployed (see D2a) and must not be deployed again. One setup step remains, and only the owner can do it: connect an Upstash Redis store to the `doodle-duo` project in the Vercel dashboard. After that Claude redeploys, tests a pairing against it, and checks what Vercel and Upstash log. Then the trial on the two real networks can be run. Until the Duo PIN exists (D3b), no service address is published: the owner types it into the test page on each device, each time, and it is not kept |
 | D3a | Draw together | Two blank sheets, a crayon each at the same time, the connection marker, Stop, losing the link, and saving a local copy. Still hidden from the child | Not started |
 | D3b | Release | The Duo switch and PIN in Grown-ups, and the real-device checks. Switched on for the child only after the owner accepts the result. Other tools arrive later, one tested change at a time | Not started |
 
@@ -145,7 +147,7 @@ Still true after A1 to A7: the paint is worked out on the processor, and speed a
 |---|---|---|---|
 | A0 | Prototype paint engine | Everything listed above | Merged |
 | A1 | Layers | Up to four sheets of paint: add, hide, reorder, fade, merge, delete. The brush works on one and never disturbs the others; each has its own wet and dry paint. The outline is its own layer and can be hidden. A saved painting keeps its layers, hidden ones too, and "Keep painting" in My Pictures opens it again as it was. Pictures saved before this open as before | Merged |
-| A2 | Comfort | Two fingers zoom and move the sheet and never paint; Fit brings it back. The pen's pressure sets how much paint. A hand resting on the glass while the pen is in use is ignored. Undo keeps thirty strokes. Not yet: pen tilt, and speed on the real tablet (moving the paint to the graphics chip if needed), which needs a trial on the tablet first | Merged |
+| A2 | Comfort | Two fingers zoom and move the sheet and never paint; Fit brings it back. The pen's pressure sets how much paint. A hand resting on the glass while the pen is in use is ignored. Undo keeps up to thirty strokes, fewer when they were very large (a 120 MB budget). Not yet: pen tilt, and speed on the real tablet (moving the paint to the graphics chip if needed), which needs a trial on the tablet first | Merged |
 | A3 | Color | A mixing tray where dabs mix like paint and the mix can be painted with; the last eight colors used; up to twelve kept colors that stay on the device; any color through the device's own chooser. Thin see-through glazes move to A4 with the other brushes | Merged |
 | A4 | More brushes | Sixteen in four groups. New: flat, fan and detail brushes, a sponge, a see-through glaze, a marker, a spray, charcoal and a pencil. Not yet: settings for each brush beyond size, paint and wetness, and watercolor that runs and blooms on wet paper | Merged |
 | A5 | Light and surface | Where the light comes from, how strongly thick paint shows, matte, satin or glossy, and canvas, linen, smooth or rough paper. They are part of the painting: saved with it and restored when it is opened | Merged |
@@ -167,11 +169,13 @@ Nothing in the Atelier is sent anywhere. No accounts, no sharing, no purchases. 
 
 ## Waiting for the owner (as of 2026-12-26)
 
-- **Try the Paint Studio on the real tablet and phone.** Everything in it has been checked only in a desktop browser at tablet and phone sizes. What to look for: whether the brush keeps up with a finger and the S Pen, whether a resting hand leaves marks, and whether two-finger zoom feels right.
-- **Add the database for the pairing service.** The service is deployed on the owner's Vercel account and refuses all pairing until an Upstash Redis store is connected to it in the Vercel dashboard. Until then the Duo connection trial (D2b) cannot be run.
+- **Try the Paint Studio on the real tablet and phone.** Everything in it has been checked only in a desktop browser at tablet and phone sizes. What to look for: whether the brush keeps up with a finger and the S Pen; whether a resting hand leaves marks; whether two-finger zoom feels right; whether the pen coming near while two fingers are on the glass stops the zoom; and whether the pen coming near while a finger is down to pick a color cancels the pick. The last two were wrong on main until pull request #27 and are only checked with made-up pointer events.
+- **Add the database for the pairing service.** This is the one remaining setup step. The service is already deployed as `doodle-duo` on the owner's Vercel account; do not create it again. It refuses all pairing until an Upstash Redis store is connected to that project in the Vercel dashboard (Storage, Create Database, Upstash for Redis, connect to `doodle-duo`). Until then the Duo connection trial (D2b) cannot be run.
 - **The brainstorm with Astra.** Codex on GitHub only reviews; it will not answer `docs/collab/ASTRA_BRAINSTORM_ATELIER.md` from a comment. It needs a Codex task started by the owner.
 - **The child with "Let me try".** Milestone 4 still waits for what the owner sees.
 
 ## Next, without the owner
 
-A8 (replaying a painting stroke by stroke), the rest of A4 (settings for each brush, watercolor that runs on wet paper), the rest of A6 (more pages, a reference photo beside the sheet). Exporting a painting at full size belongs behind the grown-ups question, like the app's existing download.
+First, already in review: pull request #27, which makes deleting a picture and its layers coordinated and recoverable (the picture first, an honest answer if that fails, and a sweep for layers left without a picture), with tests for both failures. No further gallery work before it is merged.
+
+Then: A8 (replaying a painting stroke by stroke), the rest of A4 (settings for each brush, watercolor that runs on wet paper), the rest of A6 (more pages, a reference photo beside the sheet). Exporting a painting at full size belongs behind the grown-ups question, like the app's existing download.
