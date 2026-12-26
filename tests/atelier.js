@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color>
+// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color|brushes>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -123,7 +123,7 @@ if(G==='door'){
  const sw=fs.readFileSync(path.join(NEW,'sw.js'),'utf8');ok('the Paint Studio files are in the offline list',['atelier.html','atelier.css','atelier.js'].every(f=>sw.split('FILES')[1].split(';')[0].includes(`'${f}'`)));
  // with no internet, after one visit to the app
  const cx2=await b.newContext({viewport:{width:1280,height:800}});const q=await cx2.newPage();q.on('pageerror',e=>errs.push(e.message));await q.goto(U);await q.waitForFunction(()=>navigator.serviceWorker&&navigator.serviceWorker.controller,null,{timeout:15000}).catch(()=>{});await q.waitForTimeout(800);await cx2.setOffline(true);
- await q.click('#openAtelier');await q.waitForURL(/atelier\.html/).catch(()=>{});await q.waitForTimeout(600);ok('with no internet the Paint Studio still opens',await q.isVisible('#stage').catch(()=>false)&&await q.evaluate(()=>!!window.ATELIER&&document.querySelectorAll('.brush').length===7).catch(()=>false));
+ await q.click('#openAtelier');await q.waitForURL(/atelier\.html/).catch(()=>{});await q.waitForTimeout(600);ok('with no internet the Paint Studio still opens',await q.isVisible('#stage').catch(()=>false)&&await q.evaluate(()=>!!window.ATELIER&&document.querySelectorAll('.brush').length===16).catch(()=>false));
  const bb=await q.locator('#stage').boundingBox();await q.mouse.move(bb.x+100,bb.y+100);await q.mouse.down();await q.mouse.move(bb.x+300,bb.y+160,{steps:8});await q.mouse.up();ok('and paints',await q.evaluate(()=>ATELIER.sample(240,170).cover>.3||ATELIER.unsaved()));await cx2.close();
  for(const [w,h] of [[1280,800],[800,1280],[384,824],[824,384],[360,640],[640,360],[412,915],[915,412]]){await p.setViewportSize({width:w,height:h});await p.goto(U);await p.waitForTimeout(300);const r=await A(()=>{const cut=[];for(const e of document.querySelectorAll('#home .card,#home .lockbtn,#home .logo,#home .hello')){const q=e.getBoundingClientRect();if(q.width&&(q.right>innerWidth+1||q.bottom>innerHeight+1||q.left<-1||q.top<-1))cut.push(e.className)}const c=document.getElementById('openAtelier').getBoundingClientRect();return{cut,tap:Math.min(c.width,c.height),scroll:document.documentElement.scrollHeight>innerHeight+1||document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: all five cards fit and the new one is big enough to tap`,!r.cut.length&&!r.scroll&&r.tap>=44,JSON.stringify(r));await p.screenshot({path:`${T}/home-${w}x${h}.png`})}
 }
@@ -315,5 +315,36 @@ if(G==='color'){
  await p.evaluate(()=>{const e=document.getElementById('any');e.value='#8844cc';e.dispatchEvent(new Event('input',{bubbles:true}))});ok('the color chooser sets any color',await cur()==='#8844cc');await tap('Cerulean');ok('and follows the color in use',await p.inputValue('#any')==='#2f86c9');
  await p.screenshot({path:T+'/atelier-color.png'});
  for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const out=[];for(const id of ['trayAdd','keep','any','trayMix']){const b=document.getElementById(id);b.scrollIntoView({block:'center'});const q=(id==='any'?b.parentElement:b).getBoundingClientRect();if(!(q.width>=28&&q.height>=28&&q.right<=innerWidth+1&&q.left>=0))out.push(id+':'+Math.round(q.width)+'x'+Math.round(q.height))}return{out,side:document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: the color tools can be reached and nothing spills sideways`,!r.out.length&&!r.side,JSON.stringify(r))}
+}
+if(G==='brushes'){
+ const ids=await A(()=>[...document.querySelectorAll('.brush')].map(b=>b.dataset.id));ok('sixteen brushes, each with its own picture',ids.length===16&&await A(()=>[...document.querySelectorAll('.brush use')].every(u=>document.querySelector(u.getAttribute('href')))),ids.join());
+ ok('they are listed in four groups',await A(()=>[...document.querySelectorAll('.bgroup')].map(h=>h.textContent).join())==='Paint,Thin color,Dry,Tools');
+ // how wide a mark is across a level stroke, and how evenly it covers along it
+ const across=async(x,y)=>{let n=0;for(let d=-70;d<=70;d+=2)if((await at(x,y+d)).cover>.15)n++;return n*2};
+ const along=async(y,x0=300,x1=900)=>{const v=[];for(let x=x0;x<=x1;x+=6)v.push((await at(x,y)).cover);return{min:Math.min(...v),max:Math.max(...v),mean:v.reduce((a,b)=>a+b)/v.length,none:v.filter(c=>c<.02).length/v.length}};
+ const fresh=async()=>{await p.click('#clear').catch(()=>{});p.once('dialog',d=>d.accept());await p.click('#clear');await p.waitForTimeout(50)};
+ await size(60);await color('#2a3fb0');
+ await brush('oil');await line([[250,150],[950,150]]);const wOil=await across(600,150);
+ await brush('flat');await line([[250,300],[950,300]]);const wFlat=await across(600,300);ok('the flat brush is as wide as the round one across a stroke',Math.abs(wFlat-wOil)<=14&&wFlat>30,wOil+' '+wFlat);
+ await line([[600,380],[600,560]]);ok('and makes the same wide mark whichever way it is pulled',Math.abs(await (async()=>{let n=0;for(let d=-70;d<=70;d+=2)if((await at(600+d,470)).cover>.15)n++;return n*2})()-wFlat)<=14);
+ await brush('fan');await line([[250,650],[950,650]]);let streaks=0,prev=false;for(let d=-40;d<=40;d++){const c=(await at(600,650+d)).cover>.2;if(c&&!prev)streaks++;prev=c}ok('the fan brush leaves separate streaks',streaks>=3,String(streaks));
+ await brush('detail');await line([[250,780],[950,780]]);const wDet=await across(600,780);ok('the detail brush makes a fine line',wDet>=6&&wDet<wOil*.5,String(wDet));
+ await fresh();await brush('sponge');await size(110);await line([[250,200],[950,200]]);let a=await along(200);ok('the sponge leaves blobs with gaps between them',a.max>.4&&a.none>.15&&a.none<.8,JSON.stringify(a));
+ await brush('spray');await line([[250,400],[950,400]]);a=await along(400);const once=a.mean;ok('the spray leaves fine dots',a.max>.2&&a.none>.2,JSON.stringify(a));for(let k=0;k<6;k++)await line([[250,400],[950,400]]);a=await along(400);ok('and builds up with more passes',a.mean>once*2&&(await at(600,400)).thick===0,once+' -> '+a.mean);
+ // thin color over dry paint
+ await fresh();await size(70);await brush('oil');await band(250,'#f6b915',250,950);await A(()=>ATELIER.dryAll());const yel=rgb((await at(600,250)).color);
+ await brush('glaze');await color('#d9261c');await line([[300,250],[900,250]]);let c=rgb((await at(600,250)).color);ok('a glaze tints dry paint without hiding it',c[0]>180&&c[1]<yel[1]-8&&c[1]>90&&(await at(600,250)).wetCoat===0,yel.join()+' -> '+c.join());
+ for(let k=0;k<6;k++)await line([[300,250],[900,250]]);const c2=rgb((await at(600,250)).color);ok('more glazes deepen it',c2[1]<c[1]-15,c.join()+' -> '+c2.join());
+ await brush('marker');await color('#2f86c9');await line([[300,500],[900,500]]);a=await along(500,350,850);ok('the marker lays an even, flat band',a.min>.25&&a.max-a.min<.25&&(await at(600,500)).thick===0&&(await at(600,500)).wet===0,JSON.stringify(a));
+ await line([[600,440],[600,560]]);const cross=await at(600,500);ok('and darkens where it crosses itself',rgb(cross.color)[0]<rgb((await at(420,500)).color)[0]-5);
+ // dry media
+ await fresh();await size(60);await color('#17151a');await brush('pencil');await line([[250,200],[950,200]]);const wPen=await across(600,200);a=await along(200);ok('the pencil makes a thin, grainy line',wPen<=14&&a.max>.2&&a.max-a.min>.15,wPen+' '+JSON.stringify(a));
+ await brush('charcoal');await line([[250,400],[950,400]]);a=await along(400);const wCh=await across(600,400);ok('charcoal is broader and catches on the canvas',wCh>wPen&&a.max>.3&&a.max-a.min>.2,wCh+' '+JSON.stringify(a));
+ // the old ones still behave
+ await brush('knife');await color('#c98f2b');await size(80);await line([[250,600],[950,600]]);const k1=await at(600,600);await line([[250,600],[950,600]]);ok('the palette knife still lays thick paint and flattens what is there',k1.thick>.5&&(await at(600,600)).thick<k1.thick*2.2);
+ for(const id of ids){await brush(id);await line([[100+ids.indexOf(id)*60,760],[130+ids.indexOf(id)*60,840]])}ok('every brush can be used, and the numbers stay sound',await A(()=>ATELIER.sound()));
+ await p.screenshot({path:T+'/atelier-brushes.png'});
+ for(const [w,h] of [[384,824],[824,384],[360,640],[1280,800],[800,1280]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const bad=[];for(const b of document.querySelectorAll('.brush')){b.scrollIntoView({block:'nearest',inline:'nearest'});const q=b.getBoundingClientRect();if(!(q.width>=28&&q.height>=28&&q.left>=-1&&q.right<=innerWidth+1&&q.top>=-1&&q.bottom<=innerHeight+1))bad.push(b.dataset.id+':'+Math.round(q.width)+'x'+Math.round(q.height)+'@'+Math.round(q.left)+','+Math.round(q.top))}const s=document.getElementById('stage').getBoundingClientRect();return{bad,side:document.documentElement.scrollWidth>innerWidth+1,stage:s.width*s.height/(innerWidth*innerHeight)}});ok(`${w}x${h}: every brush can be reached, and the sheet keeps its room`,!r.bad.length&&!r.side&&r.stage>.2,JSON.stringify(r))}
+ await p.click('.brush[data-id="pencil"]');ok('tapping a brush in the list chooses it',await A(()=>ATELIER.st.brush)==='pencil');
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});
