@@ -32,7 +32,15 @@ const paintings = (() => {
   const run = async (mode, fn) => { const d = await open(); try { return await new Promise((res, rej) => { const t = d.transaction('layers', mode), q = fn(t.objectStore('layers')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error); }); } finally { d.close(); } };
   return {
     async has(id) { try { return (await run('readonly', s => s.count(id))) > 0; } catch { return false; } },
-    async forget(id) { try { await run('readwrite', s => id === undefined ? s.clear() : s.delete(id)); } catch {} },
+    async forget(id) { try { await run('readwrite', s => id === undefined ? s.clear() : s.delete(id)); return true; } catch { return false; } },
+    // Layers whose picture is gone are of no use to anyone and must not linger. Each one is checked against the pictures
+    // as they are at that moment, not against a list read earlier: a painting saved in another window meanwhile has its
+    // picture stored before its layers, so layers that exist without a picture really have lost it.
+    async sweep(pictureExists) {
+      let n = 0;
+      try { for (const id of await run('readonly', s => s.getAllKeys())) if (await pictureExists(id) === false) { await run('readwrite', s => s.delete(id)); n++; } } catch {}
+      return n;
+    },
   };
 })();
 const gallery = (() => {
@@ -62,9 +70,16 @@ const gallery = (() => {
       }
       return false;
     },
-    async all() { let a = []; try { a = await run('readonly', s => s.getAll()); } catch {} return byNew(a); },
-    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch {} await paintings.forget(id); },
-    async clear() { try { await run('readwrite', s => s.clear()); } catch {} await paintings.forget(); },
+    async all() { let a = [], read = false; try { a = await run('readonly', s => s.getAll()); read = true; } catch {} if (read) paintings.sweep(this.has); return byNew(a); }, // only when the list could be read at all
+    // Deleting: the picture goes first. If that fails nothing else is touched, and the answer is false, so it is never
+    // reported as deleted while it is still there, and never left without its layers. Its layers go next; should that
+    // fail, they are swept away the next time the pictures are listed.
+    // true or false when it could be found out, null when it could not: only a clear "no" lets layers be swept
+    async has(id) { try { return (await run('readonly', s => s.count(id))) > 0; } catch { return null; } },
+    // The layers are never removed blindly, not even after "Delete all": only those whose picture is, at that moment,
+    // really gone. A painting saved in another window in between has its picture, and so keeps its layers.
+    async del(id) { try { await run('readwrite', s => s.delete(id)); } catch { return false; } await paintings.sweep(this.has); return true; },
+    async clear() { try { await run('readwrite', s => s.clear()); } catch { return false; } await paintings.sweep(this.has); return true; },
   };
 })();
 
@@ -826,7 +841,8 @@ $('#viewClose').addEventListener('click', closeViewer);
 $('#viewDelete').addEventListener('click', async () => {
   const v = await ask('Delete this picture?', 'It will be gone for good.', [{ label: 'Keep it', value: false }, { label: 'Delete', value: true, cls: 'primary' }]);
   if (!v) return;
-  await gallery.del(viewing.id); closeViewer(); renderGallery();
+  if (!await gallery.del(viewing.id)) { toast('That picture could not be deleted. It is still here.'); return; }
+  closeViewer(); renderGallery();
 });
 $('#viewEdit').addEventListener('click', () => { closeViewer(); openStudio('free', null, viewing.blob); });
 
@@ -886,7 +902,8 @@ $('#deleteAll').addEventListener('click', async () => {
   const v = await ask('Delete ALL pictures?', 'Every saved picture on this tablet will be removed.', [
     { label: 'Cancel', value: false }, { label: 'Delete all', value: true, cls: 'primary' }]);
   if (!v) return;
-  await gallery.clear(); renderParent();
+  if (!await gallery.clear()) toast('The pictures could not be deleted. They are still here.');
+  renderParent();
 });
 
 /* ---------- offline support when installed ---------- */
