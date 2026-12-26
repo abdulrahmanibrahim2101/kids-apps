@@ -33,9 +33,13 @@ const paintings = (() => {
   return {
     async has(id) { try { return (await run('readonly', s => s.count(id))) > 0; } catch { return false; } },
     async forget(id) { try { await run('readwrite', s => id === undefined ? s.clear() : s.delete(id)); return true; } catch { return false; } },
-    // Layers whose picture is gone are of no use to anyone and must not linger. keep: the numbers of the pictures that exist.
-    async sweep(keep) {
-      try { const have = await run('readonly', s => s.getAllKeys()), gone = have.filter(id => !keep.has(id)); for (const id of gone) await run('readwrite', s => s.delete(id)); return gone.length; } catch { return 0; }
+    // Layers whose picture is gone are of no use to anyone and must not linger. Each one is checked against the pictures
+    // as they are at that moment, not against a list read earlier: a painting saved in another window meanwhile has its
+    // picture stored before its layers, so layers that exist without a picture really have lost it.
+    async sweep(pictureExists) {
+      let n = 0;
+      try { for (const id of await run('readonly', s => s.getAllKeys())) if (await pictureExists(id) === false) { await run('readwrite', s => s.delete(id)); n++; } } catch {}
+      return n;
     },
   };
 })();
@@ -66,10 +70,12 @@ const gallery = (() => {
       }
       return false;
     },
-    async all() { let a = [], read = false; try { a = await run('readonly', s => s.getAll()); read = true; } catch {} if (read) paintings.sweep(new Set(a.map(x => x.id))); return byNew(a); }, // only when the list was really read: a failed read must not look like "no pictures"
+    async all() { let a = [], read = false; try { a = await run('readonly', s => s.getAll()); read = true; } catch {} if (read) paintings.sweep(this.has); return byNew(a); }, // only when the list could be read at all
     // Deleting: the picture goes first. If that fails nothing else is touched, and the answer is false, so it is never
     // reported as deleted while it is still there, and never left without its layers. Its layers go next; should that
     // fail, they are swept away the next time the pictures are listed.
+    // true or false when it could be found out, null when it could not: only a clear "no" lets layers be swept
+    async has(id) { try { return (await run('readonly', s => s.count(id))) > 0; } catch { return null; } },
     async del(id) { try { await run('readwrite', s => s.delete(id)); } catch { return false; } await paintings.forget(id); return true; },
     async clear() { try { await run('readwrite', s => s.clear()); } catch { return false; } await paintings.forget(); return true; },
   };
