@@ -26,13 +26,13 @@
   }
 
   function stars() { // eight-pointed stars on a square grid, with the crosses that fall between them
-    const out = [], step = 150, R = 62, r = 34;
+    const out = [], sx = 142, sy = 150, R = 62, r = 34; // seven columns from x = 74 to 926: every tip stays inside the frame
     for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 7; gx++) {
-      const cx = 50 + gx * step, cy = 75 + gy * step; let d = '';
+      const cx = 74 + gx * sx, cy = 75 + gy * sy; let d = '';
       for (let k = 0; k < 16; k++) { const [x, y] = polar(cx, cy, k % 2 ? r : R, k * TAU / 16 - Math.PI / 2); d += (k ? ' L ' : 'M ') + P(x, y); }
       out.push(d + ' Z', circle(cx, cy, 16));
     }
-    for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 6; gx++) { const cx = 125 + gx * step, cy = 150 + gy * step; out.push(circle(cx, cy, 26), `M ${P(cx - 26, cy)} L ${P(cx - 44, cy)} M ${P(cx + 26, cy)} L ${P(cx + 44, cy)} M ${P(cx, cy - 26)} L ${P(cx, cy - 44)} M ${P(cx, cy + 26)} L ${P(cx, cy + 44)}`); }
+    for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 6; gx++) { const cx = 145 + gx * sx, cy = 150 + gy * sy; out.push(circle(cx, cy, 26), `M ${P(cx - 26, cy)} L ${P(cx - 44, cy)} M ${P(cx + 26, cy)} L ${P(cx + 44, cy)} M ${P(cx, cy - 26)} L ${P(cx, cy - 44)} M ${P(cx, cy + 26)} L ${P(cx, cy + 44)}`); }
     out.push('M 6 6 L 994 6 L 994 744 L 6 744 Z');
     return out;
   }
