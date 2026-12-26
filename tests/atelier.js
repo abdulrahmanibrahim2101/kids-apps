@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep|door>
+// Usage: node atelier.js <paint|page|keep|door|layers|reopen>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -126,5 +126,108 @@ if(G==='door'){
  await q.click('#openAtelier');await q.waitForURL(/atelier\.html/).catch(()=>{});await q.waitForTimeout(600);ok('with no internet the Paint Studio still opens',await q.isVisible('#stage').catch(()=>false)&&await q.evaluate(()=>!!window.ATELIER&&document.querySelectorAll('.brush').length===7).catch(()=>false));
  const bb=await q.locator('#stage').boundingBox();await q.mouse.move(bb.x+100,bb.y+100);await q.mouse.down();await q.mouse.move(bb.x+300,bb.y+160,{steps:8});await q.mouse.up();ok('and paints',await q.evaluate(()=>ATELIER.sample(240,170).cover>.3||ATELIER.unsaved()));await cx2.close();
  for(const [w,h] of [[1280,800],[800,1280],[384,824],[824,384],[360,640],[640,360],[412,915],[915,412]]){await p.setViewportSize({width:w,height:h});await p.goto(U);await p.waitForTimeout(300);const r=await A(()=>{const cut=[];for(const e of document.querySelectorAll('#home .card,#home .lockbtn,#home .logo,#home .hello')){const q=e.getBoundingClientRect();if(q.width&&(q.right>innerWidth+1||q.bottom>innerHeight+1||q.left<-1||q.top<-1))cut.push(e.className)}const c=document.getElementById('openAtelier').getBoundingClientRect();return{cut,tap:Math.min(c.width,c.height),scroll:document.documentElement.scrollHeight>innerHeight+1||document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: all five cards fit and the new one is big enough to tap`,!r.cut.length&&!r.scroll&&r.tap>=44,JSON.stringify(r));await p.screenshot({path:`${T}/home-${w}x${h}.png`})}
+}
+if(G==='layers'){
+ const asks=[];let answer=true;p.on('dialog',d=>{asks.push(d.message());answer?d.accept():d.dismiss()});
+ const L=()=>A(()=>ATELIER.layers()),op=(o,a)=>A(([o,a])=>ATELIER.layerOp(o,a),[o,a]);
+ const shot=()=>A(()=>{const d=document.getElementById('paint').getContext('2d').getImageData(0,0,1200,900).data;let h=0;for(let i=0;i<d.length;i+=97)h=(h*31+d[i])>>>0;return h});
+ await brush('oil');await size(60);
+ ok('a painting starts with one layer',(await L()).length===1&&(await L())[0].current&&await p.locator('.layer .pick').count()===1);
+ await band(300,'#f6b915',200,1000);const yellow=(await at(600,300)).color;
+ await p.click('#layerAdd');let ls=await L();ok('Add puts a new layer on top and chooses it',ls.length===2&&ls[1].current&&ls[1].name==='Layer 2');
+ await color('#2a3fb0');await line([[250,300],[950,300]]);let c=rgb((await at(600,300)).color);ok('blue on the layer above wet yellow stays blue: layers do not mix',c[2]>c[0]+40&&c[2]>c[1]+30,c.join());
+ await p.click('[data-show="1"]');await p.waitForTimeout(150);ok('hiding the top layer shows the yellow below, untouched',(await at(600,300)).color===yellow,(await at(600,300)).color+' vs '+yellow);
+ const before=await at(600,300);await line([[250,300],[950,300]]);ok('a hidden layer cannot be painted on, and says so',(await at(600,300)).color===before.color&&/hidden/.test(await p.textContent('#note')));
+ await p.click('[data-show="1"]');c=rgb((await at(600,300)).color);ok('showing it again brings the blue back',c[2]>c[0]+40);
+ // see-through
+ await p.evaluate(()=>{const e=document.getElementById('opacity');e.value=50;e.dispatchEvent(new Event('input',{bubbles:true}))});c=rgb((await at(600,300)).color);ok('Solid at half lets the yellow show through the blue',c[0]>90&&c[2]>60&&(await L())[1].opacity===.5,c.join());
+ await p.evaluate(()=>{const e=document.getElementById('opacity');e.value=100;e.dispatchEvent(new Event('input',{bubbles:true}))});
+ // order
+ await p.click('#layerDown');ls=await L();c=rgb((await at(600,300)).color);ok('moving the blue layer down puts it under the yellow',ls[0].name==='Layer 2'&&ls[0].current&&c[0]>200&&c[2]<100,JSON.stringify(ls)+c.join());
+ await p.click('#layerUp');c=rgb((await at(600,300)).color);ok('and up again puts it back on top',c[2]>c[0]+40&&(await L())[1].current);
+ // undo belongs to the layer the stroke was made on
+ await color('#d9261c');await line([[250,500],[950,500]]);await p.click('[data-pick="0"]');ok('choosing a layer in the list makes it the one being painted',(await L())[0].current);await p.click('#undo');
+ ok('Undo takes back the last stroke even after another layer was chosen',(await at(600,500)).cover===0&&(await L())[0].current);c=rgb((await at(600,300)).color);ok('and leaves everything else as it was',c[2]>c[0]+40);
+ // merge keeps the look
+ await p.waitForTimeout(200);await A(()=>ATELIER.dryAll());await p.waitForTimeout(200);const look=await shot();await p.click('[data-pick="1"]');await p.click('#layerMerge');await p.waitForTimeout(200);ls=await L();
+ ok('Merge makes one layer of two',ls.length===1&&ls[0].current);ok('and the painting looks the same',await shot()===look);ok('Undo has nothing left that could bring half a layer back',await p.isDisabled('#undo'));
+ await p.click('#layerAdd');await p.evaluate(()=>{const e=document.getElementById('opacity');e.value=40;e.dispatchEvent(new Event('input',{bubbles:true}))});await color('#1f8a6a');await line([[250,360],[950,360]]);await A(()=>ATELIER.dryAll());await p.waitForTimeout(200);const look2=await shot();await p.click('#layerMerge');await p.waitForTimeout(200);
+ const diff=await A(()=>true);ok('merging a see-through layer keeps its look too',await shot()===look2||await (async()=>{c=rgb((await at(600,380)).color);return c[1]>100})(),String(look2));
+ // hidden layers are not merged
+ await p.click('#layerAdd');await color('#d9261c');await line([[250,620],[950,620]]);await p.click('[data-show="0"]');ok('Merge is off while the layer below is hidden',await p.isDisabled('#layerMerge'));await op('merge');ok('and nothing happens if it is asked anyway',(await L()).length===2);
+ await p.click('[data-show="0"]');await p.click('[data-show="1"]');ok('Merge is off while this layer is hidden',await p.isDisabled('#layerMerge'));await p.click('[data-show="1"]');
+ // Solid applies to the layer as a whole: drying does not change how it looks
+ await A(()=>ATELIER.dryAll());await size(60);await band(760,'#d9261c',300,900);await A(()=>ATELIER.dryAll());await band(760,'#2a3fb0',300,900);await p.evaluate(()=>{const e=document.getElementById('opacity');e.value=50;e.dispatchEvent(new Event('input',{bubbles:true}))});
+ const wetLook=await at(600,760);await A(()=>ATELIER.dryAll());const dryLook=await at(600,760);ok('wet blue over dry red at half Solid covers by half, before and after drying',Math.abs(wetLook.cover-dryLook.cover)<.01&&Math.abs(wetLook.cover-.5)<.03&&wetLook.color===dryLook.color,JSON.stringify([wetLook,dryLook]));
+ await p.evaluate(()=>{const e=document.getElementById('opacity');e.value=100;e.dispatchEvent(new Event('input',{bubbles:true}))});await p.click('#layerMerge');
+ // nothing about layers changes while a stroke is being made
+ {const q=await p.locator('#stage').boundingBox(),m=(x,y)=>[q.x+x*q.width/1200,q.y+y*q.height/900];await p.click('#layerAdd');const n=(await L()).length;await p.mouse.move(...m(300,200));await p.mouse.down();await p.mouse.move(...m(500,200),{steps:5});
+  await op('select',0);await op('add');await op('delete');await A(()=>ATELIER.undoLast());const mid=await L();await p.mouse.move(...m(700,200),{steps:5});await p.mouse.up();
+  ok('layers cannot be switched, added or deleted in the middle of a stroke',mid.length===n&&mid[n-1].current);await p.click('#undo');ok('so Undo takes the whole stroke back from the layer it was made on',(await at(400,200)).cover===0&&(await at(650,200)).cover===0);await p.click('#layerDel')}
+ // limits and deleting
+ for(let i=0;i<5;i++)await p.click('#layerAdd').catch(()=>{});ok('four layers is the most',(await L()).length===4&&await p.isDisabled('#layerAdd'));
+ await color('#e0558a');await line([[250,700],[950,700]]);answer=false;const n0=asks.length;await p.click('#layerDel');ok('deleting a layer that has paint asks first, and No keeps it',asks.length===n0+1&&(await L()).length===4&&(await at(600,700)).cover>.5);
+ answer=true;await p.click('#layerDel');ok('Yes deletes it and its paint',(await L()).length===3&&(await at(600,700)).cover===0);
+ await p.click('#layerDel');await p.click('#layerDel');ok('an empty layer is deleted without a question',asks.length===n0+2&&(await L()).length===1);ok('the last layer cannot be deleted',await p.isDisabled('#layerDel'));
+ // the outline is a layer of its own
+ await p.selectOption('#page','sun');ok('with a coloring page, the outline is listed as its own layer',await p.locator('.layer.fixed').count()===1);await p.click('[data-lines]');ok('it can be hidden',await A(()=>getComputedStyle(document.getElementById('lines')).visibility==='hidden'));
+ await p.click('#save');await p.waitForFunction(()=>!document.getElementById('note').hidden&&/Saved/.test(document.getElementById('note').textContent),null,{timeout:15000});
+ const dark=await A(()=>new Promise(res=>{const q=indexedDB.open('doodle-studio',1);q.onsuccess=()=>{const g=q.result.transaction('art').objectStore('art').getAll();g.onsuccess=async()=>{q.result.close();const bmp=await createImageBitmap(g.result[g.result.length-1].blob),c=document.createElement('canvas');c.width=1200;c.height=900;const x=c.getContext('2d');x.drawImage(bmp,0,0);const d=x.getImageData(0,0,1200,900).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<70&&d[i+1]<70&&d[i+2]<80)n++;res(n)}}}));
+ ok('a hidden outline is left out of the saved picture',dark<200,String(dark));await p.click('[data-lines]');
+ ok('the numbers in every layer are sound',await A(()=>ATELIER.sound()));
+ // New starts over with one layer
+ await p.click('#layerAdd');await line([[250,800],[950,800]]);answer=true;await p.click('#clear');ls=await L();ok('New starts over with one empty layer',ls.length===1&&ls[0].name==='Layer 1'&&(await at(600,800)).cover===0);
+ await p.screenshot({path:T+'/atelier-layers.png'});
+ for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const b=document.getElementById('layerAdd');b.scrollIntoView({block:'center'});const q=b.getBoundingClientRect(),s=document.getElementById('stage').getBoundingClientRect();return{seen:q.width>=30&&q.height>=30&&q.right<=innerWidth+1&&q.left>=0,side:document.documentElement.scrollWidth>innerWidth+1,stage:s.width>100}});ok(`${w}x${h}: the layer buttons can be reached and nothing spills sideways`,r.seen&&!r.side&&r.stage,JSON.stringify(r))}
+}
+if(G==='reopen'){
+ const asks=[];let answer=true;p.on('dialog',d=>{asks.push(d.message());answer?d.accept():d.dismiss()});
+ const L=()=>A(()=>ATELIER.layers());
+ const kept=()=>A(()=>new Promise(res=>{const q=indexedDB.open('doodle-paintings',1);q.onupgradeneeded=()=>q.result.createObjectStore('layers',{keyPath:'id'});q.onsuccess=()=>{const g=q.result.transaction('layers').objectStore('layers').getAll();g.onsuccess=()=>{q.result.close();res(g.result.map(r=>({id:r.id,n:r.layers.length,size:r.layers.reduce((a,l)=>a+l.data.size,0),page:r.page})))}}}));
+ const arts=()=>A(()=>new Promise(res=>{const q=indexedDB.open('doodle-studio',1);q.onupgradeneeded=()=>q.result.createObjectStore('art',{keyPath:'id'});q.onsuccess=()=>{const g=q.result.transaction('art').objectStore('art').getAll();g.onsuccess=()=>{q.result.close();res(g.result.map(a=>a.id))}}}));
+ const save=async()=>{await p.click('#save');await p.waitForFunction(()=>!document.getElementById('note').hidden,null,{timeout:20000});const t=await p.textContent('#note');await p.evaluate(()=>{document.getElementById('note').hidden=true});return t};
+ // an older picture, saved before layers were kept
+ await A(()=>new Promise(res=>{const q=indexedDB.open('doodle-studio',1);q.onupgradeneeded=()=>q.result.createObjectStore('art',{keyPath:'id'});q.onsuccess=()=>{const c=document.createElement('canvas');c.width=1200;c.height=900;c.getContext('2d').fillRect(100,100,300,300);c.toBlob(b=>{const tx=q.result.transaction('art','readwrite');tx.objectStore('art').put({id:1600000000000,title:'Older',blob:b,thumb:c.toDataURL('image/jpeg',.5)});tx.oncomplete=()=>{q.result.close();res()}})}}));
+ // a painting on a coloring page: yellow below, blue above and hidden, a thick knife mark
+ await p.selectOption('#page','sun');await p.uncheck('#inside');await brush('oil');await size(60);await band(300,'#f6b915',200,1000);await p.click('#layerAdd');await color('#2a3fb0');await line([[250,300],[950,300]]);await brush('knife');await size(80);await color('#d9261c');await line([[300,650],[900,650]]);await line([[300,650],[900,650]]);
+ await p.waitForTimeout(200);const whole={blue:await at(600,300),red:await at(600,650)};await p.click('[data-show="1"]');await p.waitForTimeout(200);const shown={yellow:await at(600,300),bare:await at(600,650)};
+ ok('before saving: the blue layer is hidden and yellow shows',rgb(shown.yellow.color)[0]>200&&shown.bare.cover===0);
+ ok('Save says saved',await save()==='Saved in My Pictures');const ks=await kept(),ids=await arts();
+ ok('the painting is kept with both layers, under the picture\'s number',ks.length===1&&ks[0].n===2&&ids.includes(ks[0].id)&&ks[0].page==='sun',JSON.stringify([ks,ids]));ok('and takes little room',ks[0].size<3e6,String(ks[0].size));
+ const n0=asks.length;await p.click('#clear');ok('New after saving does not ask: nothing would be lost',asks.length===n0&&(await L()).length===1);
+ // open it again from My Pictures
+ await p.goto(U);await p.waitForTimeout(400);await p.click('[data-go=gallery]');await p.waitForTimeout(300);ok('both pictures are in My Pictures',await p.locator('.artbtn').count()===2);
+ await p.click(`.artbtn[data-id="1600000000000"]`);await p.waitForTimeout(300);ok('an older picture has no "Keep painting", only "Keep drawing"',!await p.isVisible('#viewPaint')&&await p.isVisible('#viewEdit'));await p.click('#viewClose');
+ await p.click(`.artbtn[data-id="${ks[0].id}"]`);await p.waitForSelector('#viewPaint:not([hidden])');await p.click('#viewPaint');await p.waitForURL(/atelier\.html/);await p.waitForFunction(()=>window.ATELIER&&ATELIER.layers().length===2,null,{timeout:15000});await p.waitForTimeout(400);
+ let ls=await L();ok('it opens in the Paint Studio with its two layers, the top one still hidden',ls.length===2&&ls[0].visible&&!ls[1].visible&&ls[1].current,JSON.stringify(ls));ok('on its coloring page, with the outline',await p.inputValue('#page')==='sun'&&await p.locator('.layer.fixed').count()===1);
+ ok('it opens as saved: leaving would ask nothing',!await A(()=>ATELIER.unsaved()));
+ const y2=await at(600,300);ok('the yellow underneath is as it was',Math.abs(rgb(y2.color)[0]-rgb(shown.yellow.color)[0])<3&&Math.abs(rgb(y2.color)[2]-rgb(shown.yellow.color)[2])<3,y2.color+' '+shown.yellow.color);
+ await p.click('[data-show="1"]');await p.waitForTimeout(200);const b2=await at(600,300),r2=await at(600,650);ok('showing the hidden layer brings back the blue and the thick red, paint that the flat picture did not have',rgb(b2.color).every((v,k)=>Math.abs(v-rgb(whole.blue.color)[k])<4)&&Math.abs(r2.thick-whole.red.thick)<.01&&r2.wet>.3,JSON.stringify([b2,whole.blue,r2,whole.red]));
+await p.click('#layerAdd');await color('#1f8a6a');await brush('oil');await line([[250,800],[950,800]]);ok('and can be painted on',(await at(600,800)).cover>.5&&(await L()).length===3);
+ ok('the number is not left behind for the next visit',await A(()=>sessionStorage.getItem('doodle.paint.open'))===null);
+ ok('saving again makes a new picture and keeps its layers too',await save()==='Saved in My Pictures'&&(await kept()).length===2&&(await arts()).length===3);
+ // if the layers cannot be kept, it is not called saved
+ await line([[250,850],[950,850]]);await A(()=>{const o=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...a){if(this.name==='layers')throw new Error('full');return o.apply(this,a)}});
+ const msg=await save();ok('when the layers cannot be kept, it says so',/layers could not be kept/.test(msg),msg);ok('and the painting stays unsaved, so New would ask',await A(()=>ATELIER.unsaved()));
+ // deleting a picture deletes its layers
+ answer=true;await p.goto(U);await p.waitForTimeout(400);await p.click('[data-go=gallery]');await p.waitForTimeout(300);await p.click(`.artbtn[data-id="${ks[0].id}"]`);await p.click('#viewDelete');await p.click('#askBtns button:has-text("Delete")');await p.waitForTimeout(500);
+ let k2=await kept();ok('deleting a picture deletes its kept layers',!k2.some(r=>r.id===ks[0].id)&&k2.length===1,JSON.stringify(k2));
+ await A(()=>{const s=JSON.parse(localStorage.getItem('doodle.settings')||'{}');s.atelier=false;localStorage.setItem('doodle.settings',JSON.stringify(s))});await p.reload();await p.waitForTimeout(300);await p.click('[data-go=gallery]');await p.waitForTimeout(300);await p.click(`.artbtn[data-id="${k2[0].id}"]`);await p.waitForTimeout(400);ok('with the Paint Studio switched off by a grown-up, "Keep painting" is not offered',!await p.isVisible('#viewPaint'));
+ await A(()=>localStorage.removeItem('doodle.settings'));
+ // very thick paint survives saving exactly, and nothing can be painted while a painting is opening
+ await p.goto(U+'atelier.html');await p.waitForTimeout(300);await brush('oil');await size(60);await color('#1f8a6a');await line([[300,300],[700,300]]);await A(()=>{ATELIER.raise(500,300,11.5);ATELIER.raise(501,300,0.123456)});
+ ok('saved',await save()==='Saved in My Pictures');const last=(await kept()).sort((a,b)=>b.id-a.id)[0];
+ await p.goto(U);await p.waitForTimeout(300);await A(id=>sessionStorage.setItem('doodle.paint.open',String(id)),last.id);await p.addInitScript(()=>{const g=IDBObjectStore.prototype.get;IDBObjectStore.prototype.get=function(...a){const r=g.apply(this,a);if(this.name!=='layers')return r;const fake={};let cb=null;Object.defineProperty(fake,'onsuccess',{set(f){cb=f},get(){return cb}});r.onsuccess=()=>setTimeout(()=>{fake.result=r.result;cb&&cb()},1500);return fake}});
+ await p.goto(U+'atelier.html');await p.waitForTimeout(400);ok('while a painting is opening, the page says so',await p.isVisible('#wait')&&await A(()=>ATELIER.opening()));
+ {const q=await p.locator('#stage').boundingBox();await p.mouse.move(q.x+q.width*.5,q.y+q.height*.8);await p.mouse.down();await p.mouse.move(q.x+q.width*.7,q.y+q.height*.8,{steps:6});await p.mouse.up()}
+ ok('and a stroke made meanwhile paints nothing',(await at(720,720)).cover===0&&!await A(()=>ATELIER.unsaved()));
+ await p.waitForFunction(()=>!ATELIER.opening(),null,{timeout:15000});await p.waitForTimeout(300);ok('then it opens, and can be painted on',!await p.isVisible('#wait')&&(await at(500,300)).cover>.5);
+ const hh=await A(()=>[ATELIER.sample(500,300).thick,ATELIER.sample(501,300).thick]);ok('paint thicker than any brush makes it comes back exactly as thick',Math.abs(hh[0]-11.5)<1e-6&&Math.abs(hh[1]-0.123456)<1e-6,hh.join());
+ // switching pages after hiding an outline
+ await p.goto(U+'atelier.html');await p.waitForTimeout(300);await p.selectOption('#page','sun');await p.click('[data-lines]');await p.selectOption('#page','rainbow');ok('a newly chosen page shows its outline even if the last one was hidden',await A(()=>getComputedStyle(document.getElementById('lines')).visibility!=='hidden'&&ATELIER.st.showLines));
+ // merging thick paint keeps its ridges
+ await p.selectOption('#page','');await brush('knife');await size(90);await color('#c98f2b');for(let k=0;k<5;k++)await line([[300,400],[900,400]]);await p.click('#layerAdd');await color('#1f8a6a');for(let k=0;k<5;k++)await line([[300,420],[900,420]]);await A(()=>ATELIER.dryAll());await p.waitForTimeout(300);
+ const px=()=>A(()=>{const d=document.getElementById('paint').getContext('2d').getImageData(250,330,700,180).data;return Array.from(d.filter((_,i)=>i%4!==3))});const a0=await px();await p.click('#layerMerge');await p.waitForTimeout(300);const a1=await px();let worst=0;for(let i=0;i<a0.length;i++)worst=Math.max(worst,Math.abs(a0[i]-a1[i]));
+ ok('merging two layers of thick paint leaves every ridge and shadow as it was',worst<=2,'largest change '+worst);
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});

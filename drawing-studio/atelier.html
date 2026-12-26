@@ -16,6 +16,7 @@
   <symbol id="b-pastel" viewBox="0 0 24 24"><rect x="5" y="9" width="15" height="6.5" rx="1.6" transform="rotate(-32 12 12)"/><path d="M4 20h6"/></symbol>
   <symbol id="b-ink" viewBox="0 0 24 24"><path d="M12 3l5 8-5 10-5-10z"/><path d="M12 11v10"/><circle cx="12" cy="10" r="1.2"/></symbol>
   <symbol id="b-blend" viewBox="0 0 24 24"><path d="M4 9c3-3 6 3 9 0s4-2 7 0"/><path d="M4 15c3-3 6 3 9 0s4-2 7 0"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
   <symbol id="b-scrape" viewBox="0 0 24 24"><path d="M5 17 14 8l4 4-9 9H5z"/><path d="M14 8l2.5-2.500a1.8 1.8 0 0 1 2.5 0l1.5 1.500a1.8 1.8 0 0 1 0 2.500L18 12"/></symbol>
 </svg>
 <header class="top">
@@ -41,6 +42,11 @@
       <label id="paintRow">Paint<input type="range" id="amount" min="5" max="100" value="80"></label>
       <label id="waterRow">Wetness<input type="range" id="water" min="0" max="100" value="80"></label>
     </div>
+    <div class="group" id="layersBox">
+      <div class="ghead"><b>Layers</b><span class="lbtns"><button id="layerAdd" aria-label="Add a layer" title="Add a layer">+</button><button id="layerUp" aria-label="Move this layer up" title="Move up">↑</button><button id="layerDown" aria-label="Move this layer down" title="Move down">↓</button><button id="layerMerge" title="Lay this layer onto the one below">Merge</button><button id="layerDel" aria-label="Delete this layer" title="Delete this layer">✕</button></span></div>
+      <div id="layerList"></div>
+      <label>Solid<input type="range" id="opacity" min="10" max="100" value="100"></label>
+    </div>
     <div class="group">
       <label>Drying<select id="drying"><option value="slow">Slowly</option><option value="fast">Quickly</option><option value="wet">Stays wet</option></select></label>
       <label>Canvas<select id="page"></select></label>
@@ -49,6 +55,7 @@
   </aside>
 </main>
 <div class="note" id="note" hidden></div>
+<div class="note" id="wait" hidden>Opening your painting…</div>
 <script src="lessons.js"></script>
 <script src="atelier.js"></script>
 </body>
