@@ -42,40 +42,58 @@
   <nav class="rail" id="brushes" aria-label="Brushes"></nav>
   <section class="easel"><div class="stage" id="stage"><canvas id="paint"></canvas><canvas id="lines"></canvas></div><button id="fit" hidden>Fit</button></section>
   <aside class="panel">
-    <div class="group">
-      <div class="now"><span id="chip"></span><div><b id="chipName"></b><small>Mix on the canvas, then pick the result up</small></div><button id="pick" title="Pick a color from the painting">Pick</button></div>
+    <details class="group" id="colorBox" open>
+      <summary>Color</summary>
+      <div class="gbody">
+      <div class="now"><span id="chip"></span><div><b id="chipName"></b></div><button id="pick" title="Pick a color from the painting">Pick</button></div>
       <div class="pigments" id="pigments"></div>
       <div class="crow"><label class="anyc">Any color<input type="color" id="any" aria-label="Choose any color"></label><button id="keep" title="Keep this color for next time">Keep</button></div>
-      <div class="crow" id="recentRow"><small>Used</small><div class="swatches" id="recent"></div></div>
+      <div class="crow" id="recentRow" hidden><small>Used</small><div class="swatches" id="recent"></div></div>
       <div class="crow"><small>Kept</small><div class="swatches" id="kept"></div><small id="keptNone">none yet</small><button id="keptEdit" hidden>Take off</button></div>
-    </div>
-    <div class="group" id="trayBox">
-      <div class="ghead"><b>Mixing tray</b><span class="lbtns"><button id="trayAdd" title="Add a dab of the current color to the tray">+ Dab</button><button id="trayEmpty" disabled>Empty</button></span></div>
-      <div class="tray"><div id="trayDabs"></div><button id="trayMix" disabled aria-label="Use the mixed color" title="Use the mix"></button></div>
-      <small id="trayHint">Choose a color and tap + Dab. Add another color, and they mix like paint. Tap the mix to paint with it.</small>
-    </div>
-    <div class="group">
+      </div>
+    </details>
+    <details class="group" id="brushBox" open>
+      <summary>Brush</summary>
+      <div class="gbody">
       <label>Size<input type="range" id="size" min="4" max="120" value="34"></label>
       <label id="paintRow">Paint<input type="range" id="amount" min="5" max="100" value="80"></label>
       <label id="waterRow">Wetness<input type="range" id="water" min="0" max="100" value="80"></label>
-    </div>
-    <div class="group" id="layersBox">
-      <div class="ghead"><b>Layers</b><span class="lbtns"><button id="layerAdd" aria-label="Add a layer" title="Add a layer">+</button><button id="layerUp" aria-label="Move this layer up" title="Move up">↑</button><button id="layerDown" aria-label="Move this layer down" title="Move down">↓</button><button id="layerMerge" title="Lay this layer onto the one below">Merge</button><button id="layerDel" aria-label="Delete this layer" title="Delete this layer">✕</button></span></div>
+      </div>
+    </details>
+    <details class="group" id="sheetBox" open>
+      <summary>Sheet</summary>
+      <div class="gbody">
+      <label>Drying<select id="drying"><option value="slow">Slowly</option><option value="fast">Quickly</option><option value="wet">Stays wet</option></select></label>
+      <label>Picture<select id="page"></select></label>
+      <label class="check" id="insideRow" hidden><input type="checkbox" id="inside" checked> Stay inside the lines</label>
+      </div>
+    </details>
+    <details class="group" id="layersBox" open>
+      <summary>Layers</summary>
+      <div class="gbody">
+      <div class="ghead"><span class="lbtns"><button id="layerAdd" aria-label="Add a layer" title="Add a layer">+</button><button id="layerUp" aria-label="Move this layer up" title="Move up">↑</button><button id="layerDown" aria-label="Move this layer down" title="Move down">↓</button><button id="layerMerge" title="Lay this layer onto the one below">Merge</button><button id="layerDel" aria-label="Delete this layer" title="Delete this layer">✕</button></span></div>
       <div id="layerList"></div>
       <label>Solid<input type="range" id="opacity" min="10" max="100" value="100"></label>
-    </div>
-    <div class="group" id="lookBox">
-      <div class="ghead"><b>Light and surface</b><span id="sunBox" aria-hidden="true"><i id="sun"></i></span></div>
+      </div>
+    </details>
+    <details class="group" id="trayBox">
+      <summary>Mixing tray</summary>
+      <div class="gbody">
+      <div class="ghead"><span class="lbtns"><button id="trayAdd" title="Add a dab of the current color to the tray">+ Dab</button><button id="trayEmpty" disabled>Empty</button></span></div>
+      <div class="tray"><div id="trayDabs"></div><button id="trayMix" disabled aria-label="Use the mixed color" title="Use the mix"></button></div>
+      <small id="trayHint">Choose a color and tap + Dab. Add another color, and they mix like paint. Tap the mix to paint with it.</small>
+      </div>
+    </details>
+    <details class="group" id="lookBox">
+      <summary>Light and surface</summary>
+      <div class="gbody">
+      <div class="ghead"><span id="sunBox" aria-hidden="true"><i id="sun"></i></span></div>
       <label>Light from<input type="range" id="light" min="0" max="345" step="15" value="315" aria-label="Where the light comes from"></label>
       <label>Depth<input type="range" id="depth" min="0" max="200" step="5" value="100" aria-label="How strongly thick paint shows"></label>
       <label>Finish<select id="finish"><option value="0">Matte</option><option value="1">Satin</option><option value="2">Glossy</option></select></label>
       <label>Surface<select id="surface"></select></label>
-    </div>
-    <div class="group">
-      <label>Drying<select id="drying"><option value="slow">Slowly</option><option value="fast">Quickly</option><option value="wet">Stays wet</option></select></label>
-      <label>Picture<select id="page"></select></label>
-      <label class="check" id="insideRow" hidden><input type="checkbox" id="inside" checked> Stay inside the lines</label>
-    </div>
+      </div>
+    </details>
   </aside>
 </main>
 <div class="note" id="note" hidden></div>
