@@ -55,6 +55,19 @@
     }
     out3[0] = R < 0 ? 0 : R > 1 ? 1 : R; out3[1] = G < 0 ? 0 : G > 1 ? 1 : G; out3[2] = B < 0 ? 0 : B > 1 ? 1 : B;
   }
+  // several paints at once, each with its parts: all are mixed as pigments together, and only the result is turned back
+  // into a color, so the same paints in the same proportions give the same mix whatever order they were added in
+  function mixMany(dabs) {
+    let total = 0; const A = new Float32Array(BANDS);
+    for (const [c, parts] of dabs) total += parts * strength(c[0], c[1], c[2]);
+    for (const [c, parts] of dabs) {
+      const w = parts * strength(c[0], c[1], c[2]) / total;
+      for (let k = 0; k < BANDS; k++) { let v = c[0] * SR[k] + c[1] * SG[k] + c[2] * SB[k]; v = v < .012 ? .012 : v > 1 ? 1 : v; A[k] += w * (1 - v) * (1 - v) / (2 * v); }
+    }
+    let R = 0, G = 0, B = 0;
+    for (let k = 0; k < BANDS; k++) { const m = 1 + A[k] - Math.sqrt(A[k] * A[k] + 2 * A[k]); R += DR[k] * m; G += DG[k] * m; B += DB[k] * m; }
+    return [R, G, B].map(v => v < 0 ? 0 : v > 1 ? 1 : v);
+  }
   function mixColors(a, b, t) { loadBrushPaint(b[0], b[1], b[2]); mixWithBrush(a[0], a[1], a[2], t); return [out3[0], out3[1], out3[2]]; }
   const toLin = v => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
   const hexLin = h => [1, 3, 5].map(i => toLin(parseInt(h.slice(i, i + 2), 16)));
@@ -334,7 +347,7 @@
   function begin(e, p) {
     active = e.pointerId;
     undoNow = new Map(); last = null; load = 1; carry = 0;
-    paintC = st.color.slice();
+    paintC = st.color.slice(); if (BRUSHES[st.brush].kind !== 'erase' && BRUSHES[st.brush].kind !== 'blend') usedColor(st.color);
     strokes++; let seed = (strokes * 2654435761) >>> 0; // each stroke has its own bristles, the same on every run
     for (let i = 0; i < 32; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; streak[i] = 0.25 + 0.75 * seed / 4294967296; }
     masked = st.inside && !!st.page && findRegion(Math.max(0, Math.min(W - 1, p.x | 0)), Math.max(0, Math.min(H - 1, p.y | 0)));
@@ -430,7 +443,7 @@
     ['Rose', '#e0558a'], ['Ultramarine', '#2a3fb0'], ['Cerulean', '#2f86c9'], ['Viridian', '#1f8a6a'], ['Sap green', '#5a7d2a'], ['Burnt sienna', '#8a4a26'], ['Burnt umber', '#4a3220'], ['Payne\'s grey', '#3a4350'], ['Ivory black', '#17151a']];
   function setColor(lin, name = '') {
     st.color = lin; st.picking = false; $('#pick').classList.remove('on');
-    $('#chip').style.background = linHex(lin); $('#chipName').textContent = name || 'Mixed color';
+    $('#chip').style.background = linHex(lin); $('#chipName').textContent = name || 'Mixed color'; $('#any').value = linHex(lin);
     document.querySelectorAll('.pigment').forEach(b => b.classList.toggle('sel', b.dataset.name === name));
   }
   function seen(i) { // the color the eye sees at one spot through all the layers that are shown, without light and shadow
@@ -447,6 +460,54 @@
   $('#pigments').innerHTML = PIGMENTS.map(([n, h]) => `<button class="pigment" data-name="${n}" data-hex="${h}" style="background:${h}" title="${n}" aria-label="${n}"></button>`).join('');
   document.querySelectorAll('.pigment').forEach(b => b.addEventListener('click', () => setColor(hexLin(b.dataset.hex), b.dataset.name)));
   $('#pick').addEventListener('click', () => { st.picking = !st.picking; $('#pick').classList.toggle('on', st.picking); });
+
+  /* The mixing tray: paint is added a dab at a time and mixes there the way it would on a palette.
+     Recent colors are the last ones painted with. Kept colors stay on this device until taken off. */
+  const tray = []; // the dabs in it: [color, parts]
+  const sw = (c, attrs) => `<button class="swatch" ${attrs} style="background:${linHex(c)}"></button>`;
+  const trayMix = () => tray.length ? (tray.length === 1 ? tray[0][0].slice() : mixMany(tray)) : null; // every dab weighs the same, whichever order they went in
+  function showTray() {
+    const mix = trayMix();
+    $('#trayMix').style.background = mix ? linHex(mix) : 'transparent'; $('#trayMix').disabled = !mix; $('#trayEmpty').disabled = !mix;
+    $('#trayDabs').innerHTML = tray.map(([c, n]) => `<i style="background:${linHex(c)};flex:${n}"></i>`).join('');
+    $('#trayHint').hidden = !!mix;
+  }
+  $('#trayAdd').addEventListener('click', () => {
+    const c = st.color, same = tray.find(d => linHex(d[0]) === linHex(c));
+    if (same) same[1]++; else if (tray.length < 8) tray.push([c.slice(), 1]); else return say('The tray is full. Use the mix, or empty it.');
+    showTray();
+  });
+  $('#trayMix').addEventListener('click', () => { const m = trayMix(); if (m) setColor(m); });
+  $('#trayEmpty').addEventListener('click', () => { tray.length = 0; showTray(); });
+  const recent = [];
+  function usedColor(c) { // called when a stroke begins
+    const h = linHex(c), at = recent.findIndex(r => linHex(r) === h);
+    if (at === 0) return; if (at > 0) recent.splice(at, 1);
+    recent.unshift(c.slice()); recent.length = Math.min(recent.length, 8);
+    $('#recent').innerHTML = recent.map((r, n) => sw(r, `data-recent="${n}" aria-label="A color used before"`)).join('');
+  }
+  $('#recent').addEventListener('click', e => { const b = e.target.closest('[data-recent]'); if (b) setColor(recent[+b.dataset.recent].slice()); });
+  // kept colors: only colors, six letters and digits each, in this browser's own storage
+  let keptColors = []; try { keptColors = (JSON.parse(localStorage.getItem('doodle.paint.kept')) || []).filter(h => /^#[0-9a-f]{6}$/.test(h)).slice(0, 12); } catch {}
+  let taking = false;
+  function showKept() {
+    $('#kept').innerHTML = keptColors.map((h, n) => `<button class="swatch${taking ? ' off' : ''}" data-kept="${n}" style="background:${h}" aria-label="${taking ? 'Take this kept color off' : 'A color you kept'}"></button>`).join('');
+    $('#keptNone').hidden = keptColors.length > 0; $('#keptEdit').hidden = !keptColors.length; $('#keptEdit').textContent = taking ? 'Done' : 'Take off'; $('#keptEdit').classList.toggle('on', taking);
+    try { localStorage.setItem('doodle.paint.kept', JSON.stringify(keptColors)); } catch {}
+  }
+  $('#keep').addEventListener('click', () => {
+    const h = linHex(st.color); if (keptColors.includes(h)) return say('That color is already kept.');
+    if (keptColors.length >= 12) return say('Twelve kept colors is the most. Take one off first.');
+    keptColors.push(h); taking = false; showKept();
+  });
+  $('#keptEdit').addEventListener('click', () => { taking = !taking; showKept(); });
+  $('#kept').addEventListener('click', e => {
+    const b = e.target.closest('[data-kept]'); if (!b) return;
+    if (taking) { keptColors.splice(+b.dataset.kept, 1); if (!keptColors.length) taking = false; showKept(); } else setColor(hexLin(keptColors[+b.dataset.kept]));
+  });
+  // any color at all, through the device's own color chooser
+  $('#any').addEventListener('input', e => { if (/^#[0-9a-f]{6}$/i.test(e.target.value)) setColor(hexLin(e.target.value.toLowerCase())); });
+  showTray(); showKept();
 
   /* ---------- controls ---------- */
   $('#brushes').innerHTML = Object.entries(BRUSHES).map(([id, b]) => `<button class="brush" data-id="${id}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#b-${id}"/></svg><span>${b.name}</span></button>`).join('');
@@ -621,5 +682,5 @@
       openPainting(+id).then(ok => ok, () => false).then(ok => { opening = false; document.body.inert = false; $('#wait').hidden = true; if (!ok) say('That painting could not be opened with its layers.'); });
     } }
   // for the tests: paint without a hand
-  window.ATELIER = { st, unsaved, openPainting, opening: () => opening, raise: (x, y, h) => { hgt[y * W + x] = h; }, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, view: () => ({ zoom, panX, panY }), undoDepth: () => undo.length, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
+  window.ATELIER = { st, unsaved, trayMix: () => { const m = trayMix(); return m && linHex(m); }, openPainting, opening: () => opening, raise: (x, y, h) => { hgt[y * W + x] = h; }, sound: () => { for (const l of layers) for (const arr of [l.dcol, l.dcov, l.wcol, l.wamt, l.wet, l.hgt]) for (let i = 0; i < arr.length; i++) if (!(arr[i] >= 0)) return false; for (let i = 0; i < N; i++) if (!(grain[i] >= 0 && grain[i] <= 1)) return false; return true; }, setBrush, setColor, setPage, hexLin, mixColors, linHex, dryAll, undoLast, view: () => ({ zoom, panX, panY }), undoDepth: () => undo.length, layers: () => layers.map((l, n) => ({ name: l.name, visible: l.visible, opacity: l.opacity, current: n === cur })), layerOp, sample: (x, y) => { const i = y * W + x, v = seen(i); return { color: linHex(v.color), cover: v.cover, wetCoat: wamt[i], wet: wet[i], thick: hgt[i] }; } };
 })();

@@ -1,5 +1,5 @@
 // The Atelier prototype: pigment mixing, wet and dry paint, thickness, painting inside outlines, saving.
-// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand>
+// Usage: node atelier.js <paint|page|keep|door|layers|reopen|hand|color>
 const { chromium } = require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const G=process.argv[2], T=process.env.OUT, NEW=path.join(__dirname,'../drawing-studio');
 let fail=0;const ok=(n,c,x='')=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n,c?'':x)};
@@ -288,5 +288,34 @@ await p.click('#layerAdd');await color('#1f8a6a');await brush('oil');await line(
  await p.selectOption('#page','');await brush('knife');await size(90);await color('#c98f2b');for(let k=0;k<5;k++)await line([[300,400],[900,400]]);await p.click('#layerAdd');await color('#1f8a6a');for(let k=0;k<5;k++)await line([[300,420],[900,420]]);await A(()=>ATELIER.dryAll());await p.waitForTimeout(300);
  const px=()=>A(()=>{const d=document.getElementById('paint').getContext('2d').getImageData(250,330,700,180).data;return Array.from(d.filter((_,i)=>i%4!==3))});const a0=await px();await p.click('#layerMerge');await p.waitForTimeout(300);const a1=await px();let worst=0;for(let i=0;i<a0.length;i++)worst=Math.max(worst,Math.abs(a0[i]-a1[i]));
  ok('merging two layers of thick paint leaves every ridge and shadow as it was',worst<=2,'largest change '+worst);
+}
+if(G==='color'){
+ const cur=()=>A(()=>ATELIER.linHex(ATELIER.st.color)),tap=n=>p.click(`.pigment[data-name="${n}"]`);
+ // the mixing tray
+ ok('the tray starts empty, with a hint',await p.isDisabled('#trayMix')&&await p.isVisible('#trayHint'));
+ await tap('Ultramarine');await p.click('#trayAdd');ok('one dab: the mix is that color',await A(()=>ATELIER.trayMix())==='#2a3fb0'&&!await p.isVisible('#trayHint'));
+ await tap('Cadmium yellow');await p.click('#trayAdd');let m=rgb(await A(()=>ATELIER.trayMix()));ok('blue and yellow in the tray make green',m[1]>m[0]&&m[1]>m[2],m.join());const even=m.slice();
+ await p.click('#trayAdd');await p.click('#trayAdd');m=rgb(await A(()=>ATELIER.trayMix()));ok('more dabs of yellow pull the mix toward yellow',m[0]>even[0]+20&&m[2]<even[2],even.join()+' -> '+m.join());ok('the tray shows the dabs in their proportions',await A(()=>[...document.querySelectorAll('#trayDabs i')].map(i=>i.style.flex.split(' ')[0]).join())==='1,3');
+ await p.click('#trayMix');ok('tapping the mix makes it the color to paint with',rgb(await cur()).every((v,k)=>Math.abs(v-m[k])<2)&&(await p.textContent('#chipName'))==='Mixed color');
+ await brush('oil');await size(60);await line([[200,200],[600,200]]);const painted=rgb((await at(400,200)).color);ok('and it paints that color',painted.every((v,k)=>Math.abs(v-m[k])<12),painted.join()+' vs '+m.join());
+ {const a=await A(()=>ATELIER.linHex(ATELIER.mixColors(ATELIER.hexLin('#2a3fb0'),ATELIER.hexLin('#d9261c'),.5)));await p.click('#trayEmpty');await tap('Ultramarine');await p.click('#trayAdd');await tap('Cadmium red');await p.click('#trayAdd');const one=await A(()=>ATELIER.trayMix());await p.click('#trayEmpty');await tap('Cadmium red');await p.click('#trayAdd');await tap('Ultramarine');await p.click('#trayAdd');const two=rgb(await A(()=>ATELIER.trayMix()));ok('the order the dabs went in does not matter',rgb(one).every((v,k)=>Math.abs(v-two[k])<=3),one+' '+two.join())}
+ {const three=async names=>{await p.click('#trayEmpty').catch(()=>{});for(const n of names){await tap(n);await p.click('#trayAdd')}return A(()=>ATELIER.trayMix())};const x=await three(['Ultramarine','Viridian','Titanium white']),y=await three(['Titanium white','Viridian','Ultramarine']),z=await three(['Viridian','Titanium white','Ultramarine']);ok('three colors give exactly the same mix in any order',x===y&&y===z,[x,y,z].join(' '));
+  const two=await three(['Ultramarine','Cadmium yellow']),pair=await A(()=>ATELIER.linHex(ATELIER.mixColors(ATELIER.hexLin('#2a3fb0'),ATELIER.hexLin('#f6b915'),.5)));ok('and two colors in the tray mix just as they do under the brush',rgb(two).every((v,k)=>Math.abs(v-rgb(pair)[k])<=2),two+' '+pair)}
+ await p.click('#trayEmpty');ok('Empty clears the tray',await p.isDisabled('#trayMix')&&await A(()=>ATELIER.trayMix())===null);
+ for(const n of ['Titanium white','Lemon yellow','Cadmium yellow','Yellow ochre','Cadmium red','Alizarin crimson','Rose','Ultramarine','Cerulean']){await tap(n);await p.click('#trayAdd')}ok('the tray holds eight colors and says when it is full',await p.locator('#trayDabs i').count()===8&&/tray is full/.test(await p.textContent('#note')));await p.click('#trayEmpty');
+ // used colors
+ await tap('Cadmium red');await line([[200,300],[600,300]]);await tap('Viridian');await line([[200,400],[600,400]]);let used=await A(()=>[...document.querySelectorAll('#recent .swatch')].map(b=>b.style.background));ok('colors painted with are listed, newest first',used.length===3&&/31, 138, 106/.test(used[0])&&/217, 38, 28/.test(used[1]),used.join('|'));
+ await tap('Ivory black');await p.click('#recent .swatch:nth-child(2)');ok('tapping one makes it the color again',await cur()==='#d9261c');await line([[200,500],[600,500]]);used=await A(()=>[...document.querySelectorAll('#recent .swatch')].map(b=>b.style.background));ok('and it moves to the front without being listed twice',used.length===3&&/217, 38, 28/.test(used[0]));
+ await brush('scrape');await tap('Rose');await line([[200,500],[600,500]]);ok('scraping does not count as using a color',await p.locator('#recent .swatch').count()===3);await brush('oil');
+ for(const n of ['Titanium white','Lemon yellow','Yellow ochre','Alizarin crimson','Rose','Ultramarine','Cerulean']){await tap(n);await line([[700,600],[900,600]])}ok('eight used colors are kept at most',await p.locator('#recent .swatch').count()===8);
+ // kept colors
+ ok('no kept colors at first',await p.isVisible('#keptNone')&&!await p.isVisible('#keptEdit'));await tap('Rose');await p.click('#keep');await tap('Viridian');await p.click('#keep');await p.click('#keep');ok('Keep adds a color once',await p.locator('#kept .swatch').count()===2&&/already kept/.test(await p.textContent('#note')));
+ await p.reload();await p.waitForTimeout(300);ok('kept colors are still there after closing and opening',await p.locator('#kept .swatch').count()===2);await p.click('#kept .swatch:nth-child(1)');ok('tapping one paints with it',await cur()==='#e0558a');
+ await p.click('#keptEdit');await p.click('#kept .swatch:nth-child(1)');await p.click('#keptEdit');ok('"Take off" removes one',await p.locator('#kept .swatch').count()===1&&await A(()=>localStorage.getItem('doodle.paint.kept'))==='["#1f8a6a"]');
+ await A(()=>localStorage.setItem('doodle.paint.kept',JSON.stringify(['#123456','javascript:alert(1)','<img src=x onerror=alert(1)>','#12345g',42])));await p.reload();await p.waitForTimeout(300);ok('anything in storage that is not a plain color is ignored',await p.locator('#kept .swatch').count()===1&&await A(()=>document.querySelector('#kept').innerHTML.includes('#123456')&&!document.querySelector('#kept img')));
+ // any color
+ await p.evaluate(()=>{const e=document.getElementById('any');e.value='#8844cc';e.dispatchEvent(new Event('input',{bubbles:true}))});ok('the color chooser sets any color',await cur()==='#8844cc');await tap('Cerulean');ok('and follows the color in use',await p.inputValue('#any')==='#2f86c9');
+ await p.screenshot({path:T+'/atelier-color.png'});
+ for(const [w,h] of [[384,824],[824,384],[360,640]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(200);const r=await A(()=>{const out=[];for(const id of ['trayAdd','keep','any','trayMix']){const b=document.getElementById(id);b.scrollIntoView({block:'center'});const q=(id==='any'?b.parentElement:b).getBoundingClientRect();if(!(q.width>=28&&q.height>=28&&q.right<=innerWidth+1&&q.left>=0))out.push(id+':'+Math.round(q.width)+'x'+Math.round(q.height))}return{out,side:document.documentElement.scrollWidth>innerWidth+1}});ok(`${w}x${h}: the color tools can be reached and nothing spills sideways`,!r.out.length&&!r.side,JSON.stringify(r))}
 }
 ok('no page errors',!errs.length,errs.join('|'));await b.close();srv.close();console.log(fail?fail+' FAILED':'ALL PASS');process.exit(fail?1:0)})().catch(e=>{console.log('CRASH',e.message.slice(0,500));process.exit(1)});
