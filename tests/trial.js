@@ -27,6 +27,8 @@ function memory(){const m=new Map(),live=k=>{const e=m.get(k);if(e&&e.exp<=Date.
   await j.p.check('#agree');await j.p.fill('#code',o.code||code);await j.p.click('#join');return{h,j,code}};
  const words=async d=>{await d.p.waitForSelector('#check:not([hidden])');return(await d.text('words')).trim()};
  const until=(d,re)=>d.p.waitForFunction(re=>new RegExp(re).test(document.getElementById('status').textContent),re,{timeout:15000}).then(()=>true,()=>false);
+ // the cleanup request is on its way when the screen changes: give it up to three seconds to land
+ const emptied=async()=>{for(let i=0;i<30;i++){if(!store.keys('duo:inv:').length&&!store.keys('duo:tok:').length)return true;await new Promise(r=>setTimeout(r,100))}return false};
  if(G==='flow'){
   { const d=await device('');await d.p.check('#agree');await d.p.waitForTimeout(400);const n=await d.n();ok('opened directly, with no service address typed: there is no Start and no Join',!await d.p.isVisible('#choose'));ok('and nothing is made or sent',n.rtc===0&&n.cert===0&&d.reqs.every(u=>u.startsWith(APP)),d.reqs.join());
    await d.p.fill('#svc','http://example.com/api/duo');await d.p.waitForTimeout(200);ok('an address that is not https is not accepted',!await d.p.isVisible('#choose'));
@@ -52,7 +54,7 @@ function memory(){const m=new Map(),live=k=>{const e=m.get(k);if(e&&e.exp<=Date.
  if(G==='refuse'){
   { const {h,j}=await pair({code:'000000'});ok('a wrong code is refused with a plain message',await until(j,'That code did not work'));ok('and makes no link object',(await j.n()).rtc===0);await h.p.click('#stop');await h.cx.close();await j.cx.close() }
   { const {h,j}=await pair();await words(h);await words(j);await h.p.click('#same');await j.p.click('#differ');ok('"They are different" stops both sides',await until(j,'^Stopped')&&await until(h,'other side stopped'),await h.text('status'));
-    ok('no link object was made and no connection details were sent',(await h.n()).rtc===0&&(await j.n()).rtc===0&&![...h.calls,...j.calls].some(c=>c.do==='offer'));ok('and the service wiped the pairing',store.keys('duo:inv:').length===0&&store.keys('duo:tok:').length===0);await h.cx.close();await j.cx.close() }
+    ok('no link object was made and no connection details were sent',(await h.n()).rtc===0&&(await j.n()).rtc===0&&![...h.calls,...j.calls].some(c=>c.do==='offer'));ok('and the service wiped the pairing',await emptied());await h.cx.close();await j.cx.close() }
   { const third=await device();const {h,j,code}=await pair();await words(j);await third.p.check('#agree');await third.p.fill('#code',code);await third.p.click('#join');ok('a third device with the same code is refused',await until(third,'That code did not work'));await h.p.click('#stop');for(const d of[h,j,third])await d.cx.close() }
   { // a service that swaps the host's key must be caught by the joiner
     const {h,j}=await pair({tamperJoin:(req,res)=>{if(req.do==='poll'&&res.key&&res.nonce)return{...res,key:res.key.replace(/[0-9A-F]{2}$/,'00')==res.key?res.key.replace(/[0-9A-F]{2}$/,'11'):res.key.replace(/[0-9A-F]{2}$/,'00')}}});
@@ -61,7 +63,7 @@ function memory(){const m=new Map(),live=k=>{const e=m.get(k);if(e&&e.exp<=Date.
     const {h,j}=await pair({tamperJoin:(req,res)=>{if(req.do==='poll'&&res.sdp)return{...res,sdp:res.sdp.replace(/(a=fingerprint:sha-256 )([0-9A-F]{2})/,(m,a,x)=>a+(x==='00'?'11':'00'))}}});
     await words(h);await words(j);await h.p.click('#same');await j.p.click('#same');ok('connection details with another key are refused',await until(j,'did not match'));ok('the joiner never opened a link',(await j.n()).rtc===0);await h.p.click('#stop');await h.cx.close();await j.cx.close() }
   { const {h,j}=await pair();await words(h);await h.p.evaluate(()=>{Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))});
-    ok('going to the background stops pairing',await until(h,'went to the background'));await j.p.waitForTimeout(2500);ok('and the service wiped it, so the other side stops too',store.keys('duo:inv:').length===0&&await until(j,'other side stopped'),await j.text('status'));await h.cx.close();await j.cx.close() }
+    ok('going to the background stops pairing',await until(h,'went to the background'));await j.p.waitForTimeout(2500);ok('and the service wiped it, so the other side stops too',await emptied()&&await until(j,'other side stopped'),await j.text('status'));await h.cx.close();await j.cx.close() }
   const sw=fs.readFileSync(path.join(ROOT,'drawing-studio/sw.js'),'utf8'),idx=fs.readFileSync(path.join(ROOT,'drawing-studio/index.html'),'utf8')+fs.readFileSync(path.join(ROOT,'drawing-studio/app.js'),'utf8');
   ok('the offline worker leaves Duo pages and requests alone',/pathname\.includes\('\/duo-'\)/.test(sw)&&!/duo-(trial|link|config)/.test(sw.split('FILES')[1].split(';')[0]));
   ok('the app she uses does not link to or load the test page',!/duo-trial|duo-link|duo-config/.test(idx));
