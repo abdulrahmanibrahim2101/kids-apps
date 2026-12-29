@@ -1,6 +1,6 @@
 # Plan: teach independent drawing
 
-Approved by the owner on 2026-12-24. The full brief, with the build notes and "Done when" checks for each milestone, is [issue #2](https://github.com/abdulrahmanibrahim2101/kids-apps/issues/2). That brief decides if the two differ. One milestone per pull request. Only the owner merges.
+Approved by the owner on 2026-12-24. The full brief, with the build notes and "Done when" checks for each milestone, is [issue #2](https://github.com/abdulrahmanibrahim2101/kids-apps/issues/2). That brief decides if the two differ. One milestone per pull request. Who merges is set in `AGENTS.md`, and only there.
 
 | # | Milestone | What the child notices | Status |
 |---|---|---|---|
@@ -161,7 +161,7 @@ Still true after A1 to A7: the paint is worked out on the processor, and speed a
 2. **She may use it too.** The Atelier is open from the home screen, not behind the grown-ups question. So everything in it must keep to the limits for screens a child can reach: nothing leaves the tablet, and no links out.
 3. **Brainstorm with the reviewer.** The questions in `docs/collab/ASTRA_BRAINSTORM_ATELIER.md` are put to Codex on the pull request, and the answers shape the order below.
 
-The order taken was A7, A1, A2, A3, A4, A5, A6, each reviewed by Codex and merged by Claude under the owner's standing permission of 2026-12-25.
+The order taken was A7, A1, A2, A3, A4, A5, A6, each reviewed by Codex and merged by Claude under the owner's standing permission of 2026-12-25. That permission is now paused; `AGENTS.md` says who merges.
 
 ## Rules that stay
 
