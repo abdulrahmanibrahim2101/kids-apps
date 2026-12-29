@@ -18,13 +18,13 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. They mu
 
 ## Who does what
 
-- **Owner:** approves the plan and settles disagreements. Merges when they choose to, and since 2026-12-25 has also let Claude merge (see below).
-- **Claude, orchestrator and builder:** decides the order of work inside the approved plan, builds one milestone per pull request, tests it, answers the review, and keeps the owner informed. May hand parts of the work to helper agents, and checks what they produce. May merge a pull request, by the owner's standing permission, only when all of these hold: the latest commit has a Codex review with no open findings, every test group passes on it, and it stays inside the approved plan and the limits below. After merging, Claude checks the live app. Anything that touches the limits, costs money, or needs a new service goes to the owner first.
+- **Owner:** approves the plan and settles disagreements. The only one who merges. The permission for Claude to merge, given on 2026-12-25, is paused since 2026-12-29, because everything merged to `main` goes live on the tablet within minutes.
+- **Claude, orchestrator and builder:** decides the order of work inside the approved plan, builds one milestone per pull request, tests it, answers the review, and keeps the owner informed. May hand parts of the work to helper agents, and checks what they produce. Does not merge. Tells the owner a pull request is ready only when all of these hold: the latest commit has a finished Codex review with no open findings, every test group ran and passed on it, and it stays inside the approved plan and the limits below. After the owner merges, Claude checks the live app. Anything that touches the limits, costs money, or needs a new service goes to the owner first.
 - **Codex (ChatGPT), outside reviewer:** reviews pull requests. Does not push code or merge. Astra wrote the brief for the current plan (issue #2), and the owner can ask Astra for a full review at any time.
 
 The agreed plan is in `docs/collab/PLAN.md` once the owner approves it. Work outside it needs the owner's yes. After three review rounds on one milestone, the owner decides.
 
-Reviews run without waiting for the owner. When Codex posts a review, Claude checks each finding, fixes the real ones, replies to the rest with evidence, and requests the next review, for up to three rounds. Claude acts only on comments from the Codex reviewer and the owner. The loop ends when a review of the latest commit is clean, or after round three. A clean pull request may then be merged under the rule above; one with findings left after round three waits for the owner.
+Reviews run without waiting for the owner. When Codex posts a review, Claude checks each finding, fixes the real ones, replies to the rest with evidence, and requests the next review, for up to three rounds. Claude acts only on comments from the Codex reviewer and the owner. The loop ends when a review of the latest commit is clean, or after round three. A clean pull request then waits for the owner to merge it; one with findings left after round three waits for the owner's decision.
 
 ## Limits that don't move
 
