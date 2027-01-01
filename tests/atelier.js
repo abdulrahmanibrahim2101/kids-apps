@@ -230,7 +230,8 @@ if(G==='hand'){
  // picking and pinching
  await p.waitForTimeout(900);await color('#2a3fb0');await p.click('#pick');const cBefore=await A(()=>ATELIER.linHex(ATELIER.st.color));await scr('pointerdown',1,'touch',cx-60,cy+250);await scr('pointerdown',2,'touch',cx+60,cy+250);await scr('pointermove',2,'touch',cx+120,cy+250);await scr('pointerup',1,'touch',0,0);await scr('pointerup',2,'touch',0,0);
  ok('a pinch while Pick is on picks nothing and leaves Pick on',await A(()=>ATELIER.linHex(ATELIER.st.color))===cBefore&&await A(()=>ATELIER.st.picking));await p.click('#fit').catch(()=>{});
- await ev('pointerdown',1,'touch',250,300);ok('a finger picks when it lifts, not when it lands',await A(()=>ATELIER.st.picking));await ev('pointerup',1,'touch',250,300);ok('and then takes the color under it',!await A(()=>ATELIER.st.picking)&&await A(()=>ATELIER.linHex(ATELIER.st.color))===(await at(250,300)).color);
+ // aimed at the middle of the dot: on its edge, rounding can land on the dot beside it, depending on the window's size
+ await ev('pointerdown',1,'touch',250.5,300.5);ok('a finger picks when it lifts, not when it lands',await A(()=>ATELIER.st.picking));await ev('pointerup',1,'touch',250.5,300.5);ok('and then takes the color under it',!await A(()=>ATELIER.st.picking)&&await A(()=>ATELIER.linHex(ATELIER.st.color))===(await at(250,300)).color);
  // the pen coming near cancels what the fingers were doing
  await p.waitForTimeout(900);await p.click('#fit').catch(()=>{});await scr('pointerdown',1,'touch',cx-40,cy+100);await scr('pointerdown',2,'touch',cx+40,cy+100);await ev('pointermove',5,'pen',300,300,0);await scr('pointermove',1,'touch',cx-90,cy+100);await scr('pointermove',2,'touch',cx+90,cy+100);
  ok('a pen hovering in the middle of a two-finger zoom stops the zoom',(await V()).zoom===1,JSON.stringify(await V()));await scr('pointerup',1,'touch',0,0);await scr('pointerup',2,'touch',0,0);
