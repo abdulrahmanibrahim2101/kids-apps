@@ -13,7 +13,8 @@ Home-made web apps for a Samsung tablet, for children of about 7 and up. They mu
 - `drawing-studio/sw.js`: offline support. It serves saved copies first, and only fetches new ones when `VERSION` changes.
 - Pictures are kept in IndexedDB (`doodle-studio`, store `art`), settings in localStorage (`doodle.settings`). A picture painted in the Paint Studio also has its layers kept, in IndexedDB `doodle-paintings` (store `layers`), under the picture's number; deleting the picture deletes them. The unfinished picture is kept apart from them, in IndexedDB `doodle-draft`. All of it exists only on the tablet.
 - Run it: `python3 -m http.server 8000`, then open `http://localhost:8000/drawing-studio/`
-- Test it: `tests/run.sh butterfly`, `tests/run.sh autosave` and `tests/run.sh leaks` drive the app in a browser at 1280 x 800 and 800 x 1280 (needs Node and Playwright). `tests/run.sh phone` checks six phone screen sizes, upright and sideways. `tests/run.sh duo` checks the Duo core on a two-sheet test bench with no network. `tests/run.sh service` checks the pairing service against a pretend store. `tests/run.sh trial` pairs two browser windows through a local copy of the service and opens a real link between them. `tests/run.sh atelier` checks the Atelier's paint. Add checks there for new work, and still look at the screens yourself. `tests/` is not part of the app or its offline files.
+- Test it: `tests/run.sh rules` checks the rules below that a machine can check, in under a second. `tests/run.sh butterfly`, `tests/run.sh autosave` and `tests/run.sh leaks` drive the app in a browser at 1280 x 800 and 800 x 1280 (needs Node and Playwright). `tests/run.sh phone` checks six phone screen sizes, upright and sideways. `tests/run.sh duo` checks the Duo core on a two-sheet test bench with no network. `tests/run.sh service` checks the pairing service against a pretend store. `tests/run.sh trial` pairs two browser windows through a local copy of the service and opens a real link between them. `tests/run.sh atelier` checks the Atelier's paint. Add checks there for new work, and still look at the screens yourself. `tests/` is not part of the app or its offline files. GitHub runs every group on each pull request and sums them up in one result, `all checks`.
+- See it: `.claude/skills/verify-doodle/SKILL.md` lists every screen, how to reach it, which test group covers it, and what has gone wrong there before. Update it in the same pull request as the screen.
 - It goes live when: anything reaches `main`. GitHub Pages publishes it within minutes, straight to the child's tablet.
 
 ## Who does what
@@ -32,6 +33,22 @@ Reviews run without waiting for the owner. When Codex posts a review, Claude che
 - Works offline once installed. Drawings never leave the tablet unless a grown-up downloads them, with one exception for Duo: only an explicitly authorized Duo session may share new Free Draw strokes with one verified tablet. Only the setup data necessary to connect the pair may reach the approved pairing and address lookup services. Disclose which services and peers see connection metadata, and how long it may persist. Never include drawings, photos, drafts, gallery items, profile data or free text in setup requests. Allow only validated drawing operations and the minimum session controls on the direct link. No background pairing, saved connections, remote imports or relay fallback. Adding a relay needs a separate decision.
 - Only original artwork and lessons. Never copy another app's drawings, characters, lessons, or look.
 - The repo is public. No names, photos, or personal details in it.
+
+## What enforces each rule
+
+A written rule is only a request. When the same mistake is corrected twice, stop it in the code or add a check that fails, and add a line here. Never weaken a check to get past it.
+
+| Rule | Enforced by | Still needs a person or reviewer |
+|---|---|---|
+| A changed app file needs a new `VERSION`; every loaded file is in `FILES` | `rules` | |
+| Picture storage names and numbers stay the same | `rules` | The format inside them: open a picture saved by the old version |
+| No outside address, and nothing sent, from the app's files | `rules` | What sits behind the grown-ups question |
+| The app does not load Duo | `rules`, `duo`, `trial` | The Duo rules on approval and cleanup beyond what `service` and `trial` test |
+| Each control's id is used once | `rules` | |
+| Shapes meant for coloring are closed | `leaks` | |
+| An installed tablet updates and keeps its pictures | `butterfly` (update) | |
+| Every review finding is answered before merging | Nobody yet | The person merging |
+| Only original artwork; no names or photos | Nobody | Reviewer |
 
 ## Code Review Rules
 
